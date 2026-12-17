@@ -31,6 +31,7 @@ import {
   type StudioProductionPreflight,
 } from "../../core/studio/productionExperience";
 import DFHeader from "../../core/ui/DFHeader";
+import { canReviseMedia, MAX_MEDIA_REVISIONS, mediaRevisionCount, openMediaRevisions, pendingActiveMediaReview, revisionTargets } from "../../core/studio/mediaRevisionPolicy";
 import {
   advanceStudioWorkflow,
   dispatchSceneFusion,
@@ -39,7 +40,6 @@ import {
   fusionStages,
   getStoryWorkspace,
   getStudioWorkflow,
-  latestPendingReview,
   previewSceneFusion,
   reviewStudioOutput,
   syncSceneFusion,
@@ -201,6 +201,7 @@ export default function MultiPersonFusionDenseScreen({
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const revisionInProgress = useRef(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -268,11 +269,11 @@ export default function MultiPersonFusionDenseScreen({
   }, [workspace]);
 
   const syncStage = useCallback(async (stage: StudioStageView, quiet = false) => {
-    if (!workflow) return;
+    if (!workflow || revisionInProgress.current) return;
     if (!quiet) setBusy((current) => ({ ...current, [stage.stage_run_id]: true }));
     try {
       const result = await syncSceneFusion(workflow.workflow_id, stage.stage_run_id);
-      if (!mounted.current) return;
+      if (!mounted.current || revisionInProgress.current) return;
       setSyncs((current) => ({ ...current, [stage.stage_run_id]: result }));
       setWorkflow(result.workflow);
       await refreshPreflight(workflow.workflow_id);
@@ -280,7 +281,7 @@ export default function MultiPersonFusionDenseScreen({
       if (!quiet) setMessage(userFacingStudioError(error));
       if (workflow) {
         const authoritative = await getStudioWorkflow(workflow.workflow_id).catch(() => null);
-        if (authoritative && mounted.current) {
+        if (authoritative && mounted.current && !revisionInProgress.current) {
           setWorkflow(authoritative);
           await refreshPreflight(authoritative.workflow_id).catch(() => null);
         }
@@ -344,44 +345,69 @@ export default function MultiPersonFusionDenseScreen({
     }
   }, [refreshPreflight, workflow]);
 
-  const review = useCallback(async (stage: StudioStageView, decision: "approved" | "revise") => {
-    if (!workflow) return;
-    setBusy((current) => ({ ...current, [stage.stage_run_id]: true }));
+  const requestRevisions = useCallback((candidates: StudioStageView[]) => {
+    if (!workflow || Object.values(busy).some(Boolean) || revisionInProgress.current) return;
+    const targets = revisionTargets(candidates);
+    if (!targets.length) return;
+    const id = workflow.workflow_id;
+    Alert.alert(
+      "Revise video?",
+      `${targets.length} scene(s) will reopen for revision. Each replacement requires a fresh price and confirmation. Approved Face and Audio remain locked and reused.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open revision", onPress: () => void (async () => {
+          if (revisionInProgress.current || !mounted.current) return;
+          revisionInProgress.current = true;
+          setBusy(current => ({ ...current, ...Object.fromEntries(targets.map(target => [target.stageId, true])) }));
+          setMessage("");
+          try {
+            const count = await openMediaRevisions({
+              workflowId: id, targets, load: getStudioWorkflow,
+              revise: reviewId => reviewStudioOutput(reviewId, "revise"),
+              onWorkflow: setWorkflow,
+              isActive: () => mounted.current,
+              onRevised: stageId => {
+                setPreviews(current => { const copy = { ...current }; delete copy[stageId]; return copy; });
+                setSyncs(current => { const copy = { ...current }; delete copy[stageId]; return copy; });
+              },
+            });
+            if (mounted.current) setMessage(`${count} revision(s) opened. Check a fresh price and confirm before creating replacement video.`);
+            await refreshPreflight(id);
+          } catch (error) {
+            if (mounted.current) setMessage(userFacingStudioError(error));
+          } finally {
+            revisionInProgress.current = false;
+            if (mounted.current) setBusy(current => ({ ...current, ...Object.fromEntries(targets.map(target => [target.stageId, false])) }));
+          }
+        })() },
+      ]
+    );
+  }, [busy, refreshPreflight, workflow]);
+
+  const review = useCallback(async (stage: StudioStageView) => {
+    if (!workflow || revisionInProgress.current || busy[stage.stage_run_id]) return;
+    setBusy(current => ({ ...current, [stage.stage_run_id]: true }));
     setMessage("");
     try {
       const authoritative = await getStudioWorkflow(workflow.workflow_id);
-      const current = fusionStages(authoritative).find((item) => item.stage_run_id === stage.stage_run_id);
-      const pending = latestPendingReview(current);
-      if (!pending) {
+      const current = fusionStages(authoritative).find(item => item.stage_run_id === stage.stage_run_id);
+      const pending = pendingActiveMediaReview(current);
+      if (!pending || pending.review_item_id !== pendingActiveMediaReview(stage)?.review_item_id) {
         setWorkflow(authoritative);
-        setMessage("The latest scene state has been loaded.");
+        setMessage("The latest scene state has been loaded. Review the current candidate before approval.");
         return;
       }
-      const reviewed = await reviewStudioOutput(pending.review_item_id, decision);
-      const next = decision === "approved"
-        ? await advanceStudioWorkflow(reviewed.workflow_id).catch(() => reviewed)
-        : reviewed;
+      const reviewed = await reviewStudioOutput(pending.review_item_id, "approved");
+      const next = await advanceStudioWorkflow(reviewed.workflow_id).catch(() => reviewed);
       if (!mounted.current) return;
       setWorkflow(next);
       await refreshPreflight(next.workflow_id);
-      if (decision === "revise") {
-        setPreviews((currentPreviews) => {
-          const copy = { ...currentPreviews };
-          delete copy[stage.stage_run_id];
-          return copy;
-        });
-        setSyncs((currentSyncs) => {
-          const copy = { ...currentSyncs };
-          delete copy[stage.stage_run_id];
-          return copy;
-        });
-      }
     } catch (error) {
       setMessage(userFacingStudioError(error));
     } finally {
-      if (mounted.current) setBusy((current) => ({ ...current, [stage.stage_run_id]: false }));
+      if (mounted.current) setBusy(current => ({ ...current, [stage.stage_run_id]: false }));
     }
-  }, [refreshPreflight, workflow]);
+  }, [busy, refreshPreflight, workflow]);
 
   const openMenu = useCallback(() => {
     router.push({ pathname: "/(tabs)/dashboard" as any, params: { openMenu: "1", menu_nonce: `${Date.now()}`, menu_source: "story_fusion" } } as any);
@@ -400,6 +426,8 @@ export default function MultiPersonFusionDenseScreen({
   }
 
   const approvedScenes = stages.filter((stage) => stage.state === "approved").length;
+  const revisableCount = stages.filter(canReviseMedia).length;
+  const anyBusy = Object.values(busy).some(Boolean);
   const complete = clean(workflow?.state).toLowerCase() === "completed";
   const faceReady = Boolean(preflight?.face?.total) && preflight?.face?.approved === preflight?.face?.total;
   const audioReady = Boolean(preflight?.audio?.total) && preflight?.audio?.approved === preflight?.audio?.total;
@@ -465,14 +493,15 @@ export default function MultiPersonFusionDenseScreen({
         </Surface>
 
         <SectionLabel title="Scene production" meta={`${approvedScenes}/${stages.length} approved`} />
+        {revisableCount ? <CompactButton label={`Revise All (${revisableCount})`} onPress={() => requestRevisions(stages)} disabled={anyBusy} fill /> : null}
 
         {stages.map((stage, index) => {
           const scene = sceneById.get(clean(stage.scene_id));
           const preview = previews[stage.stage_run_id];
           const sync = syncs[stage.stage_run_id];
           const progress = sync?.progress;
-          const isBusy = Boolean(busy[stage.stage_run_id]);
-          const canReview = stage.state === "awaiting_review" && Boolean(latestPendingReview(stage));
+          const isBusy = Boolean(busy[stage.stage_run_id]) || revisionInProgress.current;
+          const canReview = stage.state === "awaiting_review" && Boolean(pendingActiveMediaReview(stage));
           const canPrice = ["pending", "ready", "failed", "rejected"].includes(stage.state) && readyForScene;
           const videoUrl = clean(sync?.video_url);
           const children = sync?.children ?? [];
@@ -602,18 +631,12 @@ export default function MultiPersonFusionDenseScreen({
                 {stage.state === "generating" ? <CompactButton label="Refresh progress" onPress={() => void syncStage(stage)} disabled={isBusy} fill /> : null}
                 {canReview ? (
                   <>
-                    <CompactButton label="Approve story scene" onPress={() => void review(stage, "approved")} disabled={isBusy} tone="primary" fill />
+                    <CompactButton label="Approve story scene" onPress={() => void review(stage)} disabled={isBusy} tone="primary" fill />
+                    <Text style={styles.helper}>{mediaRevisionCount(stage)}/{MAX_MEDIA_REVISIONS} revisions used</Text>
                     <CompactButton
-                      label="Revise scene"
-                      onPress={() => Alert.alert(
-                        "Create a new scene version?",
-                        "Your approved Face identities and Audio stay locked and are reused. The replacement scene is a new priced scene attempt.",
-                        [
-                          { text: "Keep current", style: "cancel" },
-                          { text: "Revise scene", onPress: () => void review(stage, "revise") },
-                        ]
-                      )}
-                      disabled={isBusy}
+                      label={canReviseMedia(stage) ? "Revise scene" : "Limit reached"}
+                      onPress={() => requestRevisions([stage])}
+                      disabled={anyBusy || !canReviseMedia(stage)}
                       fill
                     />
                   </>

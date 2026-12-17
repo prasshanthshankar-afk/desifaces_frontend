@@ -36,6 +36,7 @@ import {
   type AudioAutoConfigureResult,
 } from "../../core/studio/productionExperience";
 import DFHeader from "../../core/ui/DFHeader";
+import { canReviseMedia, MAX_MEDIA_REVISIONS, mediaRevisionCount, openMediaRevisions, pendingActiveMediaReview, revisionTargets } from "../../core/studio/mediaRevisionPolicy";
 import {
   fetchAudioCountries,
   fetchAudioLocales,
@@ -56,7 +57,6 @@ import {
   ensureStoryStudioWorkflow,
   getStoryWorkspace,
   getStudioWorkflow,
-  latestPendingReview,
   previewDialogueAudio,
   reviewStudioOutput,
   syncDialogueAudio,
@@ -256,6 +256,7 @@ export default function MultiPersonAudioWorkspaceScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [message, setMessage] = useState("");
+  const revisionInProgress = useRef(false);
   const playerRef = useRef<PlayerHandle | null>(null);
   const mounted = useRef(true);
 
@@ -427,10 +428,11 @@ export default function MultiPersonAudioWorkspaceScreen({
     const generating = audioStages(workflow).filter((stage) => stage.state === "generating");
     if (!generating.length) return;
     const timer = setInterval(() => {
+      if (revisionInProgress.current) return;
       void runLimited(generating, AUDIO_STATUS_CONCURRENCY, async (stage) => {
         try {
           const result = await syncDialogueAudio(workflow.workflow_id, stage.stage_run_id);
-          if (mounted.current) {
+          if (mounted.current && !revisionInProgress.current) {
             setSyncs((current) => ({ ...current, [stage.stage_run_id]: result }));
             setWorkflow(result.workflow);
           }
@@ -613,63 +615,102 @@ export default function MultiPersonAudioWorkspaceScreen({
     }
   }, [syncs, workflow]);
 
-  const reviewTurn = useCallback(async (stage: StudioStageView, decision: "approved" | "revise") => {
-    if (!workflow) return;
+  const requestRevisions = useCallback((candidates: StudioStageView[]) => {
+    if (!workflow || busy || revisionInProgress.current) return;
+    const targets = revisionTargets(candidates);
+    if (!targets.length) return;
+    const id = workflow.workflow_id;
+    Alert.alert(
+      "Revise audio?",
+      `${targets.length} dialogue line(s) will reopen for revision. Each replacement is a new paid generation; you must check a fresh price and confirm before creating. Approved lines remain locked.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Open revision", onPress: () => void (async () => {
+          if (revisionInProgress.current || !mounted.current) return;
+          revisionInProgress.current = true;
+          setBusy(true);
+          setMessage("");
+          try {
+            const count = await openMediaRevisions({
+              workflowId: id, targets, load: getStudioWorkflow,
+              revise: reviewId => reviewStudioOutput(reviewId, "revise"),
+              onWorkflow: setWorkflow,
+              isActive: () => mounted.current,
+              onRevised: stageId => {
+                try { playerRef.current?.remove(); } catch {}
+                playerRef.current = null;
+                setPreviews(current => { const copy = { ...current }; delete copy[stageId]; return copy; });
+                setSyncs(current => { const copy = { ...current }; delete copy[stageId]; return copy; });
+              },
+            });
+            if (mounted.current) setMessage(`${count} revision(s) opened. Check a fresh price before generating replacement audio.`);
+          } catch (error) {
+            if (mounted.current) setMessage(userFacingStudioError(error));
+          } finally {
+            revisionInProgress.current = false;
+            if (mounted.current) setBusy(false);
+          }
+        })() },
+      ]
+    );
+  }, [busy, workflow]);
+
+  const reviewTurn = useCallback(async (stage: StudioStageView) => {
+    if (!workflow || busy || revisionInProgress.current) return;
     setBusy(true);
     setMessage("");
     try {
       const authoritative = await getStudioWorkflow(workflow.workflow_id);
       const current = audioStages(authoritative).find((item) => item.stage_run_id === stage.stage_run_id);
-      const pending = latestPendingReview(current);
-      if (!pending) {
+      const pending = pendingActiveMediaReview(current);
+      if (!pending || pending.review_item_id !== pendingActiveMediaReview(stage)?.review_item_id) {
         setWorkflow(authoritative);
-        setMessage("The latest Audio state has been loaded.");
+        setMessage("The latest Audio state has been loaded. Review the current candidate before approval.");
         return;
       }
-      const next = await reviewStudioOutput(pending.review_item_id, decision);
-      if (!mounted.current) return;
-      setWorkflow(next);
-      if (decision === "revise") {
-        setPreviews((currentPreviews) => {
-          const copy = { ...currentPreviews };
-          delete copy[stage.stage_run_id];
-          return copy;
-        });
-      }
-    } catch (error) {
-      setMessage(userFacingStudioError(error));
-    } finally {
-      if (mounted.current) setBusy(false);
-    }
-  }, [workflow]);
-
-  const approveReady = useCallback(async () => {
-    if (!workflow) return;
-    setBusy(true);
-    setMessage("");
-    try {
-      let currentWorkflow = await getStudioWorkflow(workflow.workflow_id);
-      const ready = audioStages(currentWorkflow).filter((stage) =>
-        stage.state === "awaiting_review" && Boolean(latestPendingReview(stage))
-      );
-      for (const stage of ready) {
-        const pending = latestPendingReview(stage);
-        if (!pending) continue;
-        currentWorkflow = await reviewStudioOutput(pending.review_item_id, "approved");
-      }
-      const authoritative = await getStudioWorkflow(workflow.workflow_id);
-      const allApproved = audioStages(authoritative).length > 0 &&
-        audioStages(authoritative).every((stage) => stage.state === "approved");
-      const next = allApproved
-        ? await advanceStudioWorkflow(authoritative.workflow_id).catch(() => authoritative)
-        : authoritative;
+      const next = await reviewStudioOutput(pending.review_item_id, "approved");
       if (mounted.current) setWorkflow(next);
     } catch (error) {
       setMessage(userFacingStudioError(error));
     } finally {
       if (mounted.current) setBusy(false);
     }
-  }, [workflow]);
+  }, [busy, workflow]);
+
+  const approveReady = useCallback(async () => {
+    if (!workflow || busy || revisionInProgress.current) return;
+    const selected = audioStages(workflow).flatMap(stage => {
+      const pending = pendingActiveMediaReview(stage);
+      return pending ? [{ stageId: stage.stage_run_id, reviewId: pending.review_item_id }] : [];
+    });
+    setBusy(true);
+    setMessage("");
+    try {
+      for (const target of selected) {
+        if (!mounted.current) return;
+        const canonical = await getStudioWorkflow(workflow.workflow_id);
+        const current = audioStages(canonical).find(stage => stage.stage_run_id === target.stageId);
+        const pending = pendingActiveMediaReview(current);
+        if (pending?.review_item_id !== target.reviewId) {
+          setWorkflow(canonical);
+          throw new Error("An audio candidate changed. Review the latest output before approving the remaining lines.");
+        }
+        const next = await reviewStudioOutput(pending.review_item_id, "approved");
+        if (mounted.current) setWorkflow(next);
+      }
+      const authoritative = await getStudioWorkflow(workflow.workflow_id);
+      const allApproved = audioStages(authoritative).length > 0 &&
+        audioStages(authoritative).every(stage => stage.state === "approved");
+      const next = allApproved
+        ? await advanceStudioWorkflow(authoritative.workflow_id).catch(() => authoritative)
+        : authoritative;
+      if (mounted.current) setWorkflow(next);
+    } catch (error) {
+      if (mounted.current) setMessage(userFacingStudioError(error));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  }, [busy, workflow]);
 
   const pickerParticipant = picker?.participantId
     ? participantById.get(picker.participantId)
@@ -743,7 +784,8 @@ export default function MultiPersonAudioWorkspaceScreen({
   }
 
   const approvedCount = stages.filter((stage) => stage.state === "approved").length;
-  const reviewableCount = stages.filter((stage) => stage.state === "awaiting_review").length;
+  const reviewableCount = stages.filter(stage => Boolean(pendingActiveMediaReview(stage))).length;
+  const revisableCount = stages.filter(canReviseMedia).length;
   const generatingCount = stages.filter((stage) => stage.state === "generating").length;
 
   return (
@@ -882,6 +924,7 @@ export default function MultiPersonAudioWorkspaceScreen({
             {allPriceableQuoted && generatingCount === 0 ? (
               <CompactButton label="Reprice" onPress={() => void checkConversationPrice()} disabled={busy} />
             ) : null}
+            {revisableCount ? <CompactButton label={`Revise All (${revisableCount})`} onPress={() => requestRevisions(stages)} disabled={busy} /> : null}
             {reviewableCount ? (
               <CompactButton label={`Approve ready (${reviewableCount})`} onPress={() => void approveReady()} disabled={busy} tone="primary" />
             ) : null}
@@ -894,7 +937,7 @@ export default function MultiPersonAudioWorkspaceScreen({
             const turn = dialogueByTurn.get(clean(stage.dialogue_turn_id));
             const preview = previews[stage.stage_run_id];
             const sync = syncs[stage.stage_run_id];
-            const canReview = stage.state === "awaiting_review" && Boolean(latestPendingReview(stage));
+            const canReview = stage.state === "awaiting_review" && Boolean(pendingActiveMediaReview(stage));
             const text = clean(turn?.text || turn?.script || turn?.content || turn?.utterance) || "Dialogue line";
             const lineCredits = quoteCredits(preview);
             return (
@@ -916,10 +959,13 @@ export default function MultiPersonAudioWorkspaceScreen({
                       <CompactButton label="Play" onPress={() => void playStage(stage)} disabled={busy} fill />
                     ) : null}
                     {canReview ? (
-                      <CompactButton label="Approve" onPress={() => void reviewTurn(stage, "approved")} disabled={busy} tone="primary" fill />
+                      <CompactButton label="Approve" onPress={() => void reviewTurn(stage)} disabled={busy} tone="primary" fill />
                     ) : null}
                     {canReview ? (
-                      <CompactButton label="Revise" onPress={() => void reviewTurn(stage, "revise")} disabled={busy} fill />
+                      <>
+                        <Text style={styles.helper}>{mediaRevisionCount(stage)}/{MAX_MEDIA_REVISIONS} revisions used</Text>
+                        <CompactButton label={canReviseMedia(stage) ? "Revise" : "Limit reached"} onPress={() => requestRevisions([stage])} disabled={busy || !canReviseMedia(stage)} fill />
+                      </>
                     ) : null}
                     {stage.state === "generating" ? <ActivityIndicator size="small" color={STUDIO.accent} /> : null}
                     {stage.state === "approved" ? <StatusPill value="Locked" tone="success" /> : null}

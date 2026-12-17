@@ -35,6 +35,7 @@ production EAS build profile identities are not changed.
   gender confirmation, individual translation corrections/retry, explicit approval,
   creation, face mapping, voice generation, review, video generation, final assembly.
 - Static and cinematic group-photo modes, failure/retry, reservation/charge verification.
+- Paid audio and video revision: individual and Revise All, max two persisted revisions per candidate, approved outputs locked, fresh pricing before replacement.
 - Saved Normal, Group Photo Conversation, and Multi-Person Conversation; exact
   interrupted workflow reopening, pagination, artifact reuse and no duplicate charges.
 - Piku status, recorded cost/refund queries and exact saved-work opening; account switch.
@@ -48,3 +49,5 @@ authenticated generation, billing, store sandbox and real-device acceptance.
 Only after both device gates pass and production backend parity is confirmed,
 use the existing EAS production profile for signed release builds and separate
 store approval. Do not auto-submit from the DEV candidate.
+
+Separate app identity local builds are suitable for DEV functionality acceptance. Existing store IAP product IDs must be tested in an appropriately signed sandbox build associated with the original store identity, not assumed to work under a new application ID.
