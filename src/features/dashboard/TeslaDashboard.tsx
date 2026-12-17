@@ -1,3 +1,4 @@
+import { savedWorkCategory } from "../media/libraryTaxonomy";
 import React from "react";
 import {
   View,
@@ -961,15 +962,18 @@ function buildRunwayDisplay(data: any, snapshot: any) {
   };
 }
 
+function DashboardConversationShortcut(){return <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{borderWidth:1,borderColor:DF.border,borderRadius:14,padding:14,marginVertical:8}}><Text style={{color:DF.text,fontSize:15,fontWeight:"800"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:12,marginTop:4}}>Create group-photo and multi-person conversations</Text></Pressable>;}
 function buildLibrarySummary(library: DashboardLibraryResponse | null | undefined) {
   const items = Array.isArray(library?.items) ? library?.items ?? [] : [];
-  const faces = items.filter((item) => item?.studio === "face");
+  const faces = items.filter((item) => item?.studio === "face" && savedWorkCategory(item)!=="group-photos");
+  const groupPhotos=items.filter(item=>savedWorkCategory(item)==="group-photos");
   const videos = uniqueFinalVideos(items.filter((item) => item?.studio === "video"));
 
   return {
     faces,
+    groupPhotos,
     videos,
-    total: faces.length + videos.length,
+    total: items.length,
     faceCount: faces.length,
     videoCount: videos.length,
   };
@@ -1131,7 +1135,7 @@ export default function TeslaDashboard({
     return libraryVm.faces.length
       ? libraryVm.faces
       : Array.isArray(data?.face_carousel)
-        ? data.face_carousel
+        ? data.face_carousel.filter((item:any)=>savedWorkCategory(item)!=="group-photos")
         : [];
   }, [data, libraryVm]);
 
@@ -1373,7 +1377,7 @@ export default function TeslaDashboard({
           <View style={styles.cockpitActionRow}>
             <Pressable onPress={goFace} style={styles.primaryNeoButton}>
               <Ionicons name="sparkles-outline" size={15} color={DF.bg} />
-              <Text style={styles.primaryNeoButtonText}>Create fresh</Text>
+              <Text style={styles.primaryNeoButtonText}>Creator Studio</Text>
             </Pressable>
             <Pressable onPress={goLibrary} style={styles.secondaryNeoButton}>
               <Ionicons name="folder-open-outline" size={15} color={DF.cyan} />
@@ -1464,6 +1468,7 @@ export default function TeslaDashboard({
           </View>
         </View>
 
+        <DashboardConversationShortcut/>
         <SpendingSummaryCard token={token} />
 
         <View style={styles.vaultCard}>

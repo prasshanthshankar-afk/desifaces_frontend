@@ -14,10 +14,15 @@ const SPLASH_BG = "#020000";
 const BRAND_LOGO = "./assets/brand/desifaces-logo-softblend.png";
 const SPLASH_IMAGE = "./assets/brand/desifaces-logo-softblend.png";
 
+const localDev = process.env.DF_NATIVE_VARIANT === "development";
+if (localDev && process.env.EXPO_PUBLIC_DF_ENV !== "development") {
+  throw new Error("Development native identity requires development endpoints.");
+}
+
 const config: ExpoConfig = {
-  name: "desifaces.ai",
+  name: localDev ? "desifaces Dev" : "desifaces.ai",
   slug: "desifaces-mobile",
-  scheme: "desifaces",
+  scheme: localDev ? "desifaces-dev" : "desifaces",
   version: "2.1.0",
   orientation: "portrait",
   userInterfaceStyle: "automatic",
@@ -69,7 +74,7 @@ const config: ExpoConfig = {
   ],
 
   ios: {
-    bundleIdentifier: "ai.desifaces.app",
+    bundleIdentifier: localDev ? "ai.desifaces.app.dev" : "ai.desifaces.app",
     supportsTablet: false,
     icon: BRAND_LOGO,
     config: {
@@ -81,7 +86,7 @@ const config: ExpoConfig = {
   },
 
   android: {
-    package: "ai.desifaces.app",
+    package: localDev ? "ai.desifaces.app.dev" : "ai.desifaces.app",
     adaptiveIcon: {
       foregroundImage: BRAND_LOGO,
       backgroundColor: SPLASH_BG,
@@ -101,6 +106,7 @@ const config: ExpoConfig = {
   },
 
   extra: {
+    DF_ENV: process.env.EXPO_PUBLIC_DF_ENV,
     CORE:
       process.env.EXPO_PUBLIC_CORE_BASE_URL ??
       process.env.EXPO_PUBLIC_CORE_URL,

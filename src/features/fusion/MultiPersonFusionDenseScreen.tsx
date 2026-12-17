@@ -53,6 +53,7 @@ import {
 
 type Props = {
   storyId: string;
+  workflowId?:string;
   conversationMode?: "ordered_speaker_shots" | "shared_scene";
 };
 type StageMap<T> = Record<string, T>;
@@ -184,6 +185,7 @@ function ReadinessItem({ label, value, ready }: { label: string; value: string; 
 
 export default function MultiPersonFusionDenseScreen({
   storyId,
+  workflowId,
   conversationMode = "ordered_speaker_shots",
 }: Props) {
   const viewport = useStudioViewport();
@@ -219,7 +221,7 @@ export default function MultiPersonFusionDenseScreen({
     try {
       const [nextWorkspace, initialWorkflow] = await Promise.all([
         getStoryWorkspace(storyId),
-        ensureStoryStudioWorkflow(storyId, conversationMode),
+        ensureStoryStudioWorkflow(storyId, conversationMode,workflowId),
       ]);
       let latestWorkflow = initialWorkflow;
       const recovered: StageMap<FusionSyncResult> = {};
@@ -251,7 +253,7 @@ export default function MultiPersonFusionDenseScreen({
         setRefreshing(false);
       }
     }
-  }, [conversationMode, storyId]);
+  }, [conversationMode, storyId,workflowId]);
 
   useEffect(() => { void load(); }, [load]);
 

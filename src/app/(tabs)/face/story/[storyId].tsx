@@ -43,9 +43,15 @@ export default function StoryStudioRoute() {
     storyId?: string | string[];
     stage?: string | string[];
     experience?: string | string[];
+    workflowId?: string | string[];
+    resumeOnly?: string | string[];
+    groupPhotoId?:string|string[];
   }>();
   const storyId = String(one(params.storyId) || "").trim();
   const explicitStage = normalizeStage(one(params.stage));
+  const requestedWorkflowId=String(one(params.workflowId)||"");
+  const resumeOnly=one(params.resumeOnly)==="1";
+  const [workflowId,setWorkflowId]=useState("");
   const requestedExperience = String(one(params.experience) || "").trim();
   const requestedConversationMode =
     requestedExperience === "shared_scene"
@@ -76,13 +82,16 @@ export default function StoryStudioRoute() {
     if (!storyId) return;
     const workflow = await ensureStoryStudioWorkflow(
       storyId,
-      requestedConversationMode
+      requestedConversationMode,
+      requestedWorkflowId||workflowId,
+      resumeOnly
     );
     const canonicalConversationMode =
       String(workflow?.metadata?.conversation_mode || "").trim() === "shared_scene"
         ? "shared_scene"
         : "ordered_speaker_shots";
     if (!activeRef.current) return;
+    setWorkflowId(workflow.workflow_id);
     setDetectedConversationMode(canonicalConversationMode);
 
     if (canonicalConversationMode === "shared_scene") {
@@ -123,7 +132,7 @@ export default function StoryStudioRoute() {
       const requested = current || explicitStage;
       return stageRank(canonical) > stageRank(requested) ? canonical : requested || canonical;
     });
-  }, [explicitStage, requestedConversationMode, storyId]);
+  }, [explicitStage, requestedConversationMode, storyId,requestedWorkflowId,resumeOnly,workflowId]);
 
   useEffect(() => {
     activeRef.current = true;
@@ -170,7 +179,7 @@ export default function StoryStudioRoute() {
     } as any);
   }, []);
 
-  if (!resolvedStage) {
+  if (!resolvedStage || !workflowId || error) {
     return (
       <View style={styles.center}>
         {error ? (
@@ -193,30 +202,30 @@ export default function StoryStudioRoute() {
       <View style={styles.safe}>
         <DFHeader subtitle="Group Photo Conversation" onMenuPress={openHamburgerMenu} onPressMeta={openPlanScreen} />
         <View style={styles.body}>
-          <SharedSceneSetupScreen storyId={storyId} />
+          <SharedSceneSetupScreen storyId={storyId} workflowId={workflowId} groupPhotoId={one(params.groupPhotoId)} />
         </View>
       </View>
     );
   }
 
   if (resolvedStage === "story_final") {
-    return <MultiPersonStoryFinalScreen storyId={storyId} />;
+    return <MultiPersonStoryFinalScreen storyId={storyId} workflowId={workflowId} />;
   }
 
   if (resolvedStage === "audio") {
     return (
       <MultiPersonAudioWorkspaceScreen
-        storyId={storyId}
+        storyId={storyId} workflowId={workflowId}
         conversationMode={sharedSceneMode ? "shared_scene" : "ordered_speaker_shots"}
       />
     );
   }
   if (resolvedStage === "fusion") {
     return sharedSceneMode ? (
-      <SharedSceneFusionScreen storyId={storyId} />
+      <SharedSceneFusionScreen storyId={storyId} workflowId={workflowId} />
     ) : (
       <MultiPersonFusionDenseScreen
-        storyId={storyId}
+        storyId={storyId} workflowId={workflowId}
         conversationMode="ordered_speaker_shots"
       />
     );
@@ -224,9 +233,9 @@ export default function StoryStudioRoute() {
 
   return (
     <View style={styles.safe}>
-      <DFHeader subtitle="Face Studio" onMenuPress={openHamburgerMenu} onPressMeta={openPlanScreen} />
+      <DFHeader subtitle="Conversation Studio" onMenuPress={openHamburgerMenu} onPressMeta={openPlanScreen} />
       <View style={styles.body}>
-        <MultiPersonFaceSavedWorkScreen storyId={storyId} />
+        <MultiPersonFaceSavedWorkScreen storyId={storyId} workflowId={workflowId} />
       </View>
     </View>
   );

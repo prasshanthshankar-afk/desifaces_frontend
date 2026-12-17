@@ -74,7 +74,7 @@ export default function DashboardScreen() {
         title: flash.title,
         message: flash.message,
         actionLabel:
-          flash.kind === "registered_free" ? "Explore Face Studio" : "Open Plan & Billing",
+          flash.kind === "registered_free" ? "Explore Creator Studio" : "Open Plan & Billing",
         actionRoute:
           flash.kind === "registered_free" ? "/(tabs)/face" : "/pricing/plan-billing",
       });

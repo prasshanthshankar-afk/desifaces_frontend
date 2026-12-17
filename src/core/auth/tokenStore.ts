@@ -2,12 +2,15 @@
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const KEY_ACCESS = "df_access_token";
-const KEY_REFRESH = "df_refresh_token";
+import { DF_IS_DEV } from "../config/env";
+
+const prefix = DF_IS_DEV ? "dev_" : "";
+const KEY_ACCESS = prefix + "df_access_token";
+const KEY_REFRESH = prefix + "df_refresh_token";
 
 // Backward-compat keys (your old code used these)
-const LEGACY_DF_TOKEN = "DF_TOKEN";
-const LEGACY_REFRESH = "DF_REFRESH_TOKEN"; // only if you ever stored it
+const LEGACY_DF_TOKEN = prefix + "DF_TOKEN";
+const LEGACY_REFRESH = prefix + "DF_REFRESH_TOKEN"; // only if you ever stored it
 
 async function migrateLegacyAccessIfNeeded(): Promise<string | null> {
   // If SecureStore already has it, nothing to do

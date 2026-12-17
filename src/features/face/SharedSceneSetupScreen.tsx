@@ -45,7 +45,7 @@ import {
 } from "./api/sharedScene";
 import { getFaceMediaReadUrl } from "./api/multiPersonFace";
 
-type Props = { storyId: string };
+type Props = { storyId: string; workflowId?:string; groupPhotoId?:string };
 type SpeakerDraft = {
   gender: "" | "female" | "male";
   age: string;
@@ -82,7 +82,7 @@ function fusionStage(workflow: StudioWorkflowView | null) {
   );
 }
 
-export default function SharedSceneSetupScreen({ storyId }: Props) {
+export default function SharedSceneSetupScreen({ storyId, workflowId, groupPhotoId }: Props) {
   const viewport = useStudioViewport();
   const [workflow, setWorkflow] = useState<StudioWorkflowView | null>(null);
   const [state, setState] = useState<SharedSceneWorkflowState | null>(null);
@@ -134,7 +134,7 @@ export default function SharedSceneSetupScreen({ storyId }: Props) {
     setError("");
     try {
       await getStoryWorkspace(storyId);
-      const wf = await ensureStoryStudioWorkflow(storyId, "shared_scene");
+      const wf = await ensureStoryStudioWorkflow(storyId, "shared_scene",workflowId);
       const canonical = await getSharedSceneState(wf.workflow_id);
       setWorkflow(wf);
       setState(canonical);
@@ -186,7 +186,7 @@ export default function SharedSceneSetupScreen({ storyId }: Props) {
     } catch (reason) {
       setError(errorText(reason));
     }
-  }, [hydrateDrafts, photoMediaId, storyId]);
+  }, [hydrateDrafts, photoMediaId, storyId,workflowId]);
 
   useEffect(() => {
     void load();
@@ -253,6 +253,19 @@ export default function SharedSceneSetupScreen({ storyId }: Props) {
       setBusy("");
     }
   }, [load, state?.people?.profiles_complete, workflow]);
+
+  const attachSavedPhoto=useCallback(async()=>{
+    if(!workflow||!stage||!state?.people.approved||!groupPhotoId||state.group_photo.draft_media_id||state.group_photo.approved_media_id)return;
+    setBusy("reuse-photo");setError("");
+    try{
+      const validation=await validateStoredGroupPhoto(groupPhotoId,state.people.speaker_count);
+      if(!validation.allow)throw Error(validation.summary||"The saved photo failed validation.");
+      await chooseSharedSceneSource(workflow.workflow_id,"upload");
+      const result=await persistSharedSceneDraft(workflow.workflow_id,stage.stage_run_id,{shared_scene_media_id:groupPhotoId,image_width:null,image_height:null,speaker_targets:[]});
+      if(result?.persisted!==true)throw Error("The photo connection was not confirmed. Retry.");
+      await load();setMessage("Saved photo connected. Map each speaker; no image generation was charged.");
+    }catch(e){setError(errorText(e));}finally{setBusy("");}
+  },[groupPhotoId,load,stage,state,workflow]);
 
   const chooseSource = useCallback(
     async (mode: "generate" | "upload") => {
@@ -483,7 +496,7 @@ export default function SharedSceneSetupScreen({ storyId }: Props) {
       setMessage("Group photo approved. Opening conversation voices.");
       router.replace({
         pathname: "/(tabs)/face/story/[storyId]",
-        params: { storyId, stage: "audio", experience: "shared_scene" },
+        params: { storyId, workflowId:workflow.workflow_id, resumeOnly:"1", stage: "audio", experience: "shared_scene" },
       } as any);
     } catch (reason) {
       setError(errorText(reason));
@@ -621,6 +634,7 @@ export default function SharedSceneSetupScreen({ storyId }: Props) {
         </View>
       ) : null}
 
+      {groupPhotoId&&state.people.approved&&!state.group_photo.draft_media_id&&!state.group_photo.approved_media_id?<Pressable accessibilityRole="button" disabled={Boolean(busy)} onPress={()=>void attachSavedPhoto()} style={{padding:14,borderRadius:12,borderColor:STUDIO.accentBorder,borderWidth:1,backgroundColor:STUDIO.accentFill,marginVertical:8}}><Text style={{color:STUDIO.accentText,fontWeight:"900"}}>Connect selected saved group photo</Text><Text style={{color:STUDIO.muted,marginTop:4}}>Validate ownership and speaker count, then map the photo. No new image generation.</Text></Pressable>:null}
       {state.phase === "group_photo_prepare" && state.group_photo.source_mode === "upload" ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Upload a group photo</Text>

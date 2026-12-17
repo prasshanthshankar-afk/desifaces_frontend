@@ -4,6 +4,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 
@@ -27,23 +28,25 @@ function errorText(error: any) {
   return clean(error?.message) || "Video direction could not be saved.";
 }
 
-export default function SharedSceneFusionScreen({ storyId }: { storyId: string }) {
+export default function SharedSceneFusionScreen({ storyId, workflowId }: { storyId: string; workflowId?:string }) {
   const [state, setState] = useState<SharedSceneWorkflowState | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [motion,setMotion]=useState<"static_video"|"cinematic_video">("static_video");
+  const [prompt,setPrompt]=useState("Natural conversation. Animate only the mapped active speaker; preserve facial identity and background, with natural gestures and listener reactions.");
 
   const load = useCallback(async () => {
-    const workflow = await ensureStoryStudioWorkflow(storyId, "shared_scene");
+    const workflow = await ensureStoryStudioWorkflow(storyId, "shared_scene",workflowId);
     const canonical = await getSharedSceneState(workflow.workflow_id);
     setState(canonical);
-  }, [storyId]);
+  }, [storyId,workflowId]);
 
   useEffect(() => {
     void load().catch((reason) => setError(errorText(reason)));
   }, [load]);
 
   const save = useCallback(async () => {
-    if (!state?.video?.stage_run_id) return;
+    if (!state?.video?.stage_run_id || !prompt.trim()) return;
     if (state.video?.supported === false || state.people.speaker_count !== 2) {
       setError("Video conversation and lip-sync currently support 2 people only. Your group photo remains saved and reusable.");
       return;
@@ -55,8 +58,9 @@ export default function SharedSceneFusionScreen({ storyId }: { storyId: string }
         state.workflow_id,
         state.video.stage_run_id,
         {
-          motion_mode: "precise_lipsync",
-          video_prompt: null,
+          motion_mode: motion,
+          camera_mode:motion==="cinematic_video"?"director_choice":"static",
+          video_prompt: prompt.trim(),
         }
       );
       await load();
@@ -65,7 +69,7 @@ export default function SharedSceneFusionScreen({ storyId }: { storyId: string }
     } finally {
       setBusy(false);
     }
-  }, [load, state]);
+  }, [load, state,motion,prompt]);
 
   if (!state) {
     return (
@@ -99,7 +103,7 @@ export default function SharedSceneFusionScreen({ storyId }: { storyId: string }
   if (state.video.settings_saved) {
     return (
       <MultiPersonFusionDenseScreen
-        storyId={storyId}
+        storyId={storyId} workflowId={workflowId}
         conversationMode="shared_scene"
       />
     );
@@ -114,22 +118,16 @@ export default function SharedSceneFusionScreen({ storyId }: { storyId: string }
           Save the motion direction before checking the video price. The approved group photo and speaker mapping stay locked.
         </Text>
 
-        <View style={[styles.choice, styles.choiceActive]}>
-          <Text style={styles.choiceTitle}>Precise lip-sync · Fast</Text>
-          <Text style={styles.choiceText}>
-            Current launch mode. Keep the shared photo visually stable and focus motion on the mapped active speaker.
-          </Text>
-        </View>
-        <View style={styles.notice}>
-          <Text style={styles.noticeText}>
-            Enhanced Natural motion is temporarily withheld to match the current web launch experience.
-          </Text>
-        </View>
-
+        {(["static_video","cinematic_video"] as const).map(mode=><Pressable key={mode} accessibilityRole="button" accessibilityState={{selected:motion===mode}} disabled={busy} onPress={()=>setMotion(mode)} style={[styles.choice,motion===mode&&styles.choiceActive]}>
+          <Text style={styles.choiceTitle}>{mode==="static_video"?"Static Video":"Cinematic Video"}</Text>
+          <Text style={styles.choiceText}>{mode==="static_video"?"Stable camera and active-speaker lip-sync.":"Creative Director plans camera movement with natural conversation performance."}</Text>
+        </Pressable>)}
+        <Text style={styles.choiceTitle}>Performance direction</Text>
+        <TextInput value={prompt} onChangeText={setPrompt} editable={!busy} multiline style={{color:STUDIO.text,borderWidth:1,borderColor:STUDIO.border,borderRadius:10,padding:12,minHeight:90}}/>
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Pressable
-          disabled={busy}
+          disabled={busy||!prompt.trim()}
           onPress={() => void save()}
           style={[styles.button, busy && styles.disabled]}
         >

@@ -28,6 +28,7 @@ export type PlannedScene = {
   sequence: number;
   title?: string | null;
   purpose?: string | null;
+  dialogue?: {sequence:number;kind?:string;speaker_ref?:string;text?:string}[];
   participant_refs?: string[];
 };
 
@@ -56,6 +57,9 @@ export type DirectorInterrupt = {
   plan?: CreativeStoryPlan | null;
   critique?: CreativeCritique | null;
   revision_count?: number;
+  source_locale?: string;
+  target_locale?: string;
+  source_fingerprint?: string;
 };
 
 export type DirectorRunView = {
@@ -128,13 +132,13 @@ export function getRecentStories(limit = 6) {
 
 export function resumeDirectorRun(
   threadId: string,
-  params: { approved: boolean; feedback?: string | null }
+  params: { approved: boolean; feedback?: string | null; target_locale?:string; source_fingerprint?:string; localized_turns?:{turn_id:string;speaker:string;source_text:string;text:string}[]; speaker_genders?:Record<string,string> }
 ) {
   return api.post<DirectorRunView>(
     DIRECTOR_BASE,
     `/api/director/runs/${encodeURIComponent(threadId)}/resume`,
     {
-      approved: params.approved,
+      ...params,
       feedback: params.feedback ?? null,
     }
   );

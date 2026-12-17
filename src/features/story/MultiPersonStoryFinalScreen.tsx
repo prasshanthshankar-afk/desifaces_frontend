@@ -44,6 +44,7 @@ import DFHeader from "../../core/ui/DFHeader";
 
 type Props = {
   storyId: string;
+  workflowId?:string;
 };
 
 function clean(value: unknown) {
@@ -103,6 +104,7 @@ function stageLabel(value: unknown) {
 
 export default function MultiPersonStoryFinalScreen({
   storyId,
+  workflowId,
 }: Props) {
   const viewport = useStudioViewport();
   const mounted = useRef(true);
@@ -164,7 +166,7 @@ export default function MultiPersonStoryFinalScreen({
         const [nextWorkspace, nextWorkflow] =
           await Promise.all([
             getStoryWorkspace(storyId),
-            ensureStoryStudioWorkflow(storyId),
+            ensureStoryStudioWorkflow(storyId,undefined,workflowId),
           ]);
 
         if (!mounted.current) return;
@@ -193,7 +195,7 @@ export default function MultiPersonStoryFinalScreen({
         }
       }
     },
-    [loadVideo, storyId]
+    [loadVideo, storyId,workflowId]
   );
 
   useEffect(() => {

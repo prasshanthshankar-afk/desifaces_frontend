@@ -1,3 +1,6 @@
+import { api } from "../../core/api/client";
+import { endpoints } from "../../core/api/endpoints";
+import { DIRECTOR_BASE } from "../../core/config/env";
 import { createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from "expo-audio";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -66,6 +69,7 @@ import {
 
 type Props = {
   storyId: string;
+  workflowId?:string;
   conversationMode?: "ordered_speaker_shots" | "shared_scene";
 };
 type StageMap<T> = Record<string, T>;
@@ -229,6 +233,7 @@ function ChoiceModal({
 
 export default function MultiPersonAudioWorkspaceScreen({
   storyId,
+  workflowId,
   conversationMode = "ordered_speaker_shots",
 }: Props) {
   const viewport = useStudioViewport();
@@ -238,6 +243,7 @@ export default function MultiPersonAudioWorkspaceScreen({
   const [autoProfiles, setAutoProfiles] = useState<Record<string, AudioAutoCharacter>>({});
   const [savedProfiles, setSavedProfiles] = useState<Record<string, VoiceProfile>>({});
   const [draftProfiles, setDraftProfiles] = useState<Record<string, VoiceProfile>>({});
+  const [approvedLocale,setApprovedLocale]=useState("");
   const [locales, setLocales] = useState<UiLocale[]>([]);
   const [countries, setCountries] = useState<UiCountry[]>([]);
   const [voiceCache, setVoiceCache] = useState<Record<string, UiVoice[]>>({});
@@ -329,11 +335,15 @@ export default function MultiPersonAudioWorkspaceScreen({
     try {
       const [initialWorkspace, initialWorkflow, localeResponse, countryResponse] = await Promise.all([
         getStoryWorkspace(storyId),
-        ensureStoryStudioWorkflow(storyId, conversationMode),
+        ensureStoryStudioWorkflow(storyId, conversationMode,workflowId),
         fetchAudioLocales(token || undefined),
         fetchAudioCountries(token || undefined),
       ]);
 
+      const settingsResponse=await api.get<any>(DIRECTOR_BASE,endpoints.director.conversationSettings(initialWorkflow.workflow_id));
+      const settings=settingsResponse?.settings||settingsResponse||{};
+      const lockedLocale=settings.localization_locked===true?clean(settings.target_locale||settings.targetLocale):"";
+      setApprovedLocale(lockedLocale);
       let nextWorkspace = initialWorkspace;
       let latestWorkflow = initialWorkflow;
       let autoResult: AudioAutoConfigureResult | undefined;
@@ -377,7 +387,7 @@ export default function MultiPersonAudioWorkspaceScreen({
         setRefreshing(false);
       }
     }
-  }, [conversationMode, hydrateProfiles, storyId, token]);
+  }, [conversationMode, hydrateProfiles, storyId, token,workflowId]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -454,6 +464,7 @@ export default function MultiPersonAudioWorkspaceScreen({
   const saveProfile = useCallback(async (participantId: string) => {
     if (!workflow) return;
     const draft = draftProfiles[participantId];
+    if (approvedLocale && draft?.locale!==approvedLocale){setMessage("Choose a voice in the approved conversation locale.");return;}
     if (!draft?.locale || !draft?.voiceId) {
       setMessage("Choose a language and voice first.");
       return;
@@ -497,7 +508,7 @@ export default function MultiPersonAudioWorkspaceScreen({
     } finally {
       if (mounted.current) setSavingId("");
     }
-  }, [draftProfiles, localeLabel, storyId, workflow]);
+  }, [draftProfiles, localeLabel, storyId, workflow,approvedLocale]);
 
   const priceableStages = useMemo(
     () => stages.filter((stage) => ["pending", "ready", "failed", "rejected"].includes(stage.state)),
@@ -668,7 +679,7 @@ export default function MultiPersonAudioWorkspaceScreen({
   const selectedVoice = pickerVoices.find((item) => item.key === pickerDraft?.voiceId);
   const availableStyles = voiceStyles(selectedVoice);
   const choices: Choice[] = picker?.kind === "locale"
-    ? locales.map((item) => ({
+    ? locales.filter(item=>!approvedLocale||item.code===approvedLocale).map((item) => ({
         key: item.code,
         label: localeLabel(item.code),
         subtitle: clean((item.raw as any)?.native_name) || undefined,
@@ -795,11 +806,11 @@ export default function MultiPersonAudioWorkspaceScreen({
 
               <View style={styles.choiceGrid}>
                 <Pressable
-                  disabled={locked}
+                  disabled={locked||Boolean(approvedLocale)}
                   onPress={() => setPicker({ kind: "locale", participantId: id })}
                   style={({ pressed }) => [styles.choiceCard, locked && styles.disabled, pressed && !locked && styles.pressed]}
                 >
-                  <Text style={styles.choiceKicker}>Language</Text>
+                  <Text style={styles.choiceKicker}>{approvedLocale?"Approved language":"Language"}</Text>
                   <Text style={styles.choiceValue}>{draft.locale ? localeLabel(draft.locale) : "Choose language"}</Text>
                 </Pressable>
 

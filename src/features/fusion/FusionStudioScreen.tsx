@@ -1,3 +1,4 @@
+import CreatorCapabilityTabs from "../../core/studio/CreatorCapabilityTabs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   View,
@@ -272,44 +273,6 @@ function GlassCard({ children, style }: { children: React.ReactNode; style?: any
       ]}
     >
       {children}
-    </View>
-  );
-}
-
-function Stepper({ step }: { step: 1 | 2 | 3 }) {
-  const Item = ({ n, label }: { n: 1 | 2 | 3; label: string }) => {
-    const active = step === n;
-    const done = step > n;
-    return (
-      <View style={{ flex: 1, alignItems: "center" }}>
-        <View
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-            borderColor: done ? "rgba(248,184,72,0.55)" : DF.border,
-            backgroundColor: active ? "rgba(232,152,56,0.22)" : "rgba(255,255,255,0.04)",
-          }}
-        >
-          <Text style={{ color: DF.text, fontWeight: "900", fontSize: 12 }}>{n}</Text>
-        </View>
-        <Text style={{ color: active ? DF.text : DF.muted, marginTop: 6, fontWeight: "800", fontSize: 11 }}>
-          {label}
-        </Text>
-      </View>
-    );
-  };
-
-  return (
-    <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 16, paddingTop: 10 }}>
-      <Item n={1} label="Face" />
-      <View style={{ width: 22, height: 1, alignSelf: "center", backgroundColor: "rgba(255,255,255,0.10)" }} />
-      <Item n={2} label="Audio" />
-      <View style={{ width: 22, height: 1, alignSelf: "center", backgroundColor: "rgba(255,255,255,0.10)" }} />
-      <Item n={3} label="Fusion" />
     </View>
   );
 }
@@ -2823,7 +2786,7 @@ const liveBillingValueLabel =
   return (
     <View style={{ flex: 1, backgroundColor: DF.night }}>
       <DFHeader
-        subtitle="Fusion Studio"
+        subtitle="Creator Studio"
         planLabel={livePlanLabel}
         usageLabel={liveUsageLabel}
         availableCredits={pricingDisplay.availableCredits}
@@ -2835,7 +2798,7 @@ const liveBillingValueLabel =
         onMenuPress={openHamburgerMenu}
         onPressMeta={openPlanScreen}
       />
-      <Stepper step={3} />
+      <CreatorCapabilityTabs active="video" />
 
       <ScrollView
         showsVerticalScrollIndicator={false}

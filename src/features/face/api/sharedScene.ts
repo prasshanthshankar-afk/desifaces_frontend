@@ -297,7 +297,8 @@ export function saveSharedSceneVideoSettings(
   workflowId: string,
   stageRunId: string,
   params: {
-    motion_mode: "precise_lipsync" | "natural_motion";
+    motion_mode: "static_video" | "cinematic_video";
+    camera_mode:"static"|"director_choice";
     video_prompt?: string | null;
   }
 ) {

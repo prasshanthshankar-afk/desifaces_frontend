@@ -10,7 +10,7 @@ spending_api = (root / "src/core/pricing/spendingApi.ts").read_text()
 app_config = (root / "app.config.ts").read_text()
 eas_config = (root / "eas.json").read_text()
 story_route = (root / "src/app/(tabs)/face/story/[storyId].tsx").read_text()
-multiperson_route = (root / "src/app/(tabs)/face/multi-person.tsx").read_text()
+multiperson_route = (root / "src/app/(tabs)/conversation.tsx").read_text()
 recent_panel = (root / "src/features/story/RecentStoriesMobilePanel.tsx").read_text()
 face_cohort = (root / "src/features/face/MultiPersonFaceCohortDenseScreen.tsx").read_text()
 audio_api = (root / "src/features/audio/api/multiPersonStory.ts").read_text()
@@ -32,13 +32,10 @@ payments_api = (root / "src/core/payments/apiPayments.ts").read_text()
 apple_iap = (root / "src/core/payments/appleIap.ts").read_text()
 register_screen = (root / "src/features/auth/RegisterScreen.tsx").read_text()
 
-# Mobile intentionally keeps the primary tab bar compact. "More" remains a
-# hidden route reached through the app menu rather than a fifth visible tab.
-for marker in ('title: "Home"', 'title: "Face"', 'title: "Voice"', 'title: "Video"'):
+# December workspace with one Creator Studio and one Conversation Studio.
+for marker in ('title: "Home"', 'name="creator"', 'name="conversation"', 'name="media"', 'name="more"'):
     assert marker in layout, marker
-
-# Secondary capabilities remain discoverable without crowding the primary tab bar.
-for hidden in ('name="more"', 'name="settings"', 'name="billing"', 'name="media"'):
+for hidden in ('name="face" options={hiddenTabOptions}', 'name="audio" options={hiddenTabOptions}', 'name="fusion" options={hiddenTabOptions}', 'name="settings" options={hiddenTabOptions}', 'name="billing" options={hiddenTabOptions}'):
     assert hidden in layout, hidden
 
 for removed in ('name="music"', 'name="retail"'):
@@ -47,7 +44,7 @@ assert not (root / "src/app/(tabs)/music").exists(), "music placeholder tab tree
 assert not (root / "src/app/(tabs)/retail").exists(), "retail placeholder tab tree must not ship"
 
 for marker in (
-    'Multi-Person',
+    'Conversation Studio',
     'Saved Work',
     'Plans & Usage',
     'Spending & Transactions',

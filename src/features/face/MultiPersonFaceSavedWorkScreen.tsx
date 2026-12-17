@@ -30,7 +30,7 @@ import {
   type StudioWorkflowView,
 } from "./api/multiPersonFace";
 
-type Props = { storyId: string };
+type Props = { storyId: string; workflowId?:string };
 
 type SavedFaceItem = {
   library_id?: string;
@@ -100,7 +100,7 @@ function imageUrl(item: SavedFaceItem) {
   );
 }
 
-export default function MultiPersonFaceSavedWorkScreen({ storyId }: Props) {
+export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: Props) {
   const viewport = useStudioViewport();
   const { token } = useAuth();
   const [workspace, setWorkspace] = useState<StoryWorkspaceView | null>(null);
@@ -117,14 +117,14 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId }: Props) {
     try {
       const [nextWorkspace, nextWorkflow] = await Promise.all([
         getStoryWorkspace(storyId),
-        ensureStoryStudioWorkflow(storyId),
+        ensureStoryStudioWorkflow(storyId,undefined,workflowId),
       ]);
       setWorkspace(nextWorkspace);
       setWorkflow(nextWorkflow);
     } catch (reason) {
       setMessage(userFacingStudioError(reason));
     }
-  }, [storyId]);
+  }, [storyId,workflowId]);
 
   useEffect(() => { void loadContext(); }, [loadContext]);
 
@@ -230,7 +230,7 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId }: Props) {
       <View style={styles.studioBody}>
         <MultiPersonFaceCohortDenseScreen
           key={childKey}
-          storyId={storyId}
+          storyId={storyId} workflowId={workflowId}
           onUseSavedFace={openSavedFaces}
           reusedFaceUrls={reusedFaceUrls}
         />

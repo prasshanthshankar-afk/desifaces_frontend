@@ -65,11 +65,11 @@ export default function RecentStoriesMobilePanel() {
 
   useEffect(() => { void load(false); }, [load]);
 
-  const openStory = useCallback((storyId: string) => {
+  const openStory = useCallback((storyId: string,workflowId?:string|null) => {
     if (!storyId) return;
     router.push({
       pathname: "/(tabs)/face/story/[storyId]",
-      params: { storyId },
+      params: { storyId, ...(workflowId?{workflowId,resumeOnly:"1"}:{}) },
     } as any);
   }, []);
 
@@ -110,7 +110,7 @@ export default function RecentStoriesMobilePanel() {
               key={item.story_id}
               accessibilityRole="button"
               accessibilityLabel={`Continue ${item.title || "story"}`}
-              onPress={() => openStory(item.story_id)}
+              onPress={() => openStory(item.story_id,item.workflow_id)}
               style={({ pressed }) => [styles.card, pressed && styles.pressed]}
             >
               <Text numberOfLines={2} style={styles.cardTitle}>

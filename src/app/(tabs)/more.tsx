@@ -27,12 +27,11 @@ type WorkspaceItem = {
 
 const createItems: WorkspaceItem[] = [
   {
-    title: "Multi-Person",
-    subtitle: "Build premium stories with multiple people across Face, Voice and Video.",
+    title: "Conversation Studio",
+    subtitle: "Create group-photo or multi-person conversations.",
     icon: "people-outline",
     route: "/(tabs)/face/multi-person",
-    badge: "Premium",
-  },
+    },
 ];
 
 const manageItems: WorkspaceItem[] = [
@@ -132,7 +131,7 @@ export default function MoreScreen() {
           <Text style={styles.kicker}>YOUR WORKSPACE</Text>
           <Text style={styles.title}>More</Text>
           <Text style={styles.subtitle}>
-            The same desifaces capabilities as web, organized for a smaller screen.
+            Manage your account, saved work and support.
           </Text>
         </View>
 

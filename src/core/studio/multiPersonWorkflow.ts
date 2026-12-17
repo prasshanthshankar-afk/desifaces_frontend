@@ -140,8 +140,16 @@ export type ConversationMode = "ordered_speaker_shots" | "shared_scene";
 
 export async function ensureStoryStudioWorkflow(
   storyId: string,
-  conversationMode?: ConversationMode
+  conversationMode?: ConversationMode,
+  existingWorkflowId?:string,
+  resumeOnly=false
 ) {
+  if(existingWorkflowId||resumeOnly){
+    const workflow=existingWorkflowId?await getStudioWorkflow(existingWorkflowId):await api.get<StudioWorkflowView>(DIRECTOR_BASE,`/api/director/stories/${encodeURIComponent(storyId)}/studio-workflows?conversation_mode=${encodeURIComponent(conversationMode||"ordered_speaker_shots")}`);
+    const expectedKind=conversationMode==="shared_scene"?"shared_scene_conversation_story":"face_audio_fusion_story";
+    if(!workflow.workflow_id||workflow.story_id!==storyId||(existingWorkflowId&&workflow.workflow_id!==existingWorkflowId)||(conversationMode&&workflow.metadata?.workflow_kind!==expectedKind))throw Error("Saved conversation does not match the requested workflow.");
+    return normalizeStudioWorkflow(workflow);
+  }
   const view = await api.post<StudioWorkflowView>(
     DIRECTOR_BASE,
     `/api/director/stories/${encodeURIComponent(storyId)}/studio-workflows`,

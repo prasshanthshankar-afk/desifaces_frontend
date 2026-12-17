@@ -44,8 +44,8 @@ export default function TabsLayout() {
           marginTop: 2,
         },
         tabBarItemStyle: {
-          minWidth: 56,
-          maxWidth: 72,
+          minWidth: 48,
+          maxWidth: 100,
           marginHorizontal: 2,
           paddingHorizontal: 2,
         },
@@ -73,40 +73,15 @@ export default function TabsLayout() {
         }}
       />
 
-      <Tabs.Screen
-        name="face"
-        options={{
-          title: "Face",
-          tabBarIcon: ({ focused, color }) => (
-            <TabIcon focused={focused} color={color} name="person-outline" />
-          ),
-        }}
-      />
-
-      <Tabs.Screen
-        name="audio"
-        options={{
-          title: "Voice",
-          tabBarIcon: ({ focused, color }) => (
-            <TabIcon focused={focused} color={color} name="mic-outline" />
-          ),
-        }}
-      />
-
-      <Tabs.Screen
-        name="fusion"
-        options={{
-          title: "Video",
-          tabBarIcon: ({ focused, color }) => (
-            <TabIcon focused={focused} color={color} name="videocam-outline" />
-          ),
-        }}
-      />
-
-      <Tabs.Screen name="more" options={hiddenTabOptions} />
+      <Tabs.Screen name="creator" options={{title:"Create", tabBarIcon:({focused,color})=><TabIcon focused={focused} color={color} name="sparkles-outline"/>}} />
+      <Tabs.Screen name="conversation" options={{title:"Stories", tabBarIcon:({focused,color})=><TabIcon focused={focused} color={color} name="people-outline"/>}} />
+      <Tabs.Screen name="media" options={{title:"Saved", tabBarIcon:({focused,color})=><TabIcon focused={focused} color={color} name="albums-outline"/>}} />
+      <Tabs.Screen name="more" options={{title:"More", tabBarIcon:({focused,color})=><TabIcon focused={focused} color={color} name="menu-outline"/>}} />
+      <Tabs.Screen name="face" options={hiddenTabOptions} />
+      <Tabs.Screen name="audio" options={hiddenTabOptions} />
+      <Tabs.Screen name="fusion" options={hiddenTabOptions} />
       <Tabs.Screen name="settings" options={hiddenTabOptions} />
       <Tabs.Screen name="billing" options={hiddenTabOptions} />
-      <Tabs.Screen name="media" options={hiddenTabOptions} />
     </Tabs>
   );
 }

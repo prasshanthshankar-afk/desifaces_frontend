@@ -11,6 +11,12 @@ import {
   View,
 } from "react-native";
 
+import { api } from "../../core/api/client";
+import { endpoints } from "../../core/api/endpoints";
+import { AUDIO_BASE, FACE_BASE } from "../../core/config/env";
+import ConversationCatalogPicker, { type CatalogChoice } from "./ConversationCatalogPicker";
+import { approvalPayload, batchMatches, needsTranslation, speechTurns, translationReady, translationTerminal, type SpeakerGender, type TranslationBatch } from "./api/conversationReview";
+import { startTranslation, readTranslation, editTranslation, retryTranslation } from "./api/unifiedTranslation";
 import { STUDIO, useStudioViewport } from "../../core/studio/DenseStudioUI";
 import {
   createDirectorRun,
@@ -50,12 +56,47 @@ export type MultiPersonExperience = "separate_faces" | "shared_scene";
 
 export default function MultiPersonFaceDirectorScreen({
   experience = "separate_faces",
+  groupPhotoId,participantCount,
 }: {
   experience?: MultiPersonExperience;
+  groupPhotoId?:string;participantCount?:number;
 }) {
   const sharedSceneMode = experience === "shared_scene";
   const viewport = useStudioViewport();
   const [brief, setBrief] = useState("");
+  const [country,setCountry]=useState("");
+  const [region,setRegion]=useState("");
+  const [source,setSource]=useState("en-US");
+  const [target,setTarget]=useState("en-US");
+  const [duration,setDuration]=useState("30");
+  const [countries,setCountries]=useState<CatalogChoice[]>([]);
+  const [regions,setRegions]=useState<CatalogChoice[]>([]);
+  const [locales,setLocales]=useState<CatalogChoice[]>([]);
+  const [catalogError,setCatalogError]=useState("");
+  const [batch,setBatch]=useState<TranslationBatch|null>(null);
+  const [batchKey,setBatchKey]=useState("");
+  const [genders,setGenders]=useState<Record<string,SpeakerGender>>({});
+  const [edits,setEdits]=useState<Record<string,string>>({});
+  const [translationError,setTranslationError]=useState("");
+  const [translationBusy,setTranslationBusy]=useState(false);
+  const loadCatalog=useCallback(async()=>{
+    setCatalogError("");
+    try{
+      const [c,l]=await Promise.all([api.get<any>(FACE_BASE,endpoints.face.config.countries()),api.get<any>(AUDIO_BASE,endpoints.audio.catalog.locales(false,true))]);
+      const list=(x:any,keys:string[])=>Array.isArray(x)?x:keys.map(k=>x?.[k]).find(Array.isArray)||[];
+      setCountries(list(c,["items","countries","data"]).filter((x:any)=>x.is_active!==false).map((x:any)=>({code:String(x.country_code||x.code||"").toUpperCase(),label:String(x.display_name||x.country_name||x.name||x.country_code||x.code),raw:x})).filter((x:CatalogChoice)=>x.code).sort((a:CatalogChoice,b:CatalogChoice)=>a.label.localeCompare(b.label)));
+      setLocales(list(l,["items","locales","data"]).filter((x:any)=>x.is_user_selectable!==false&&x.tts_supported!==false).map((x:any)=>({code:String(x.locale||x.code||""),label:String(x.display_name||x.native_name||x.label||x.locale||x.code),raw:x})).filter((x:CatalogChoice)=>x.code));
+    }catch(e){setCatalogError(errorMessage(e));}
+  },[]);
+  useEffect(()=>{void loadCatalog();},[loadCatalog]);
+  useEffect(()=>{
+    let live=true;setRegions([]);setRegion("");
+    if(country) void api.get<any>(FACE_BASE,endpoints.face.config.subdivisions(country)).then(r=>{
+      const rows=Array.isArray(r)?r:r?.items||r?.subdivisions||r?.regions||r?.data||[];
+      if(live&&Array.isArray(rows))setRegions(rows.filter((x:any)=>x.is_active!==false).map((x:any)=>({code:String(x.code||x.region_code||x.subdivision_code||""),label:String(x.display_name||x.name||x.code||x.region_code||x.subdivision_code)})).filter((x:CatalogChoice)=>x.code));
+    }).catch(()=>{if(live)setRegions([]);});
+    return()=>{live=false;};
+  },[country]);
   const [run, setRun] = useState<DirectorRunView | null>(null);
   const [feedback, setFeedback] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -98,12 +139,54 @@ export default function MultiPersonFaceDirectorScreen({
   const plan = useMemo(() => directorPlan(run), [run]);
   const critique = useMemo(() => directorCritique(run), [run]);
   const readyStoryId = run?.story_id || run?.workspace?.story_id || null;
+  const turns=useMemo(()=>speechTurns(plan),[plan]);
+  const requiresTranslation=needsTranslation(run?.interrupt?.source_locale||source,run?.interrupt?.target_locale||target);
+  const speakers=[...new Set(turns.map(t=>t.speaker))];
+  const matching=Boolean(run&&batchMatches(run,batch));
+  const dirty=Boolean(batch?.turns.some(t=>edits[t.turn_id]!==undefined&&edits[t.turn_id]!==t.text));
+  const gendersConfirmed=speakers.length>0&&speakers.every(s=>Boolean(genders[s]));
+  const canApprove=Boolean(turns.length&&(!requiresTranslation||(matching&&translationReady(batch)&&!dirty&&gendersConfirmed)));
+  const refreshBatch=useCallback(async(key:string)=>{
+    if(!run)return;
+    const current=await readTranslation(key);
+    if(!batchMatches(run,current))throw Error("Translation no longer matches this Director review. Start a fresh review.");
+    if(mounted.current)setBatch(current);
+  },[run]);
+  useEffect(()=>{
+    if(!batchKey||translationTerminal(batch)||translationBusy||run?.state!=="awaiting_review")return;
+    let live=true;
+    const timer=setTimeout(()=>{if(live)void refreshBatch(batchKey).catch(e=>{if(live)setTranslationError(errorMessage(e));});},2000);
+    return()=>{live=false;clearTimeout(timer);};
+  },[batchKey,batch,run?.state,translationBusy,refreshBatch]);
+  const prepareTranslation=async()=>{
+    if(!run||!gendersConfirmed||translationBusy)return;
+    setTranslationBusy(true);setTranslationError("");
+    try{
+      const result=await startTranslation(run.thread_id,genders);
+      if(!/^[0-9a-f]{64}$/.test(result.batch_key))throw Error("Invalid translation batch identifier.");
+      setBatchKey(result.batch_key);
+      await refreshBatch(result.batch_key);
+    }catch(e){setTranslationError(errorMessage(e));}finally{setTranslationBusy(false);}
+  };
+  async function changeTranslation(turnId:string,action:"edit"|"retry"){
+    if(!batchKey||!matching||translationBusy)return;
+    setTranslationBusy(true);setTranslationError("");
+    try{
+      if(action==="edit"){
+        const text=edits[turnId];
+        if(!text?.trim())throw Error("Enter the corrected translation.");
+        await editTranslation(batchKey,turnId,text);
+        setEdits(previous=>{const next={...previous};delete next[turnId];return next;});
+      }else await retryTranslation(batchKey,turnId);
+      await refreshBatch(batchKey);
+    }catch(e){setTranslationError(errorMessage(e));}finally{setTranslationBusy(false);}
+  }
 
   const submitBrief = useCallback(async () => {
     const text = brief.trim();
     if (!text) {
       Alert.alert(
-        "Multi-Person Studio",
+        "Conversation Studio",
         sharedSceneMode
           ? "Describe the people and conversation you want to create."
           : "Describe the people and scene you want to create."
@@ -111,15 +194,22 @@ export default function MultiPersonFaceDirectorScreen({
       return;
     }
 
+    const targetEntry=locales.find(x=>x.code===target);
+    if(!countries.some(x=>x.code===country)||!locales.some(x=>x.code===source&&/^en-[A-Za-z0-9]+$/i.test(x.code))||!targetEntry||
+      (needsTranslation(source,target)&&targetEntry.raw?.translate_supported===false)){
+      Alert.alert("Conversation Studio","Select an audience country and supported source and target locales.");return;
+    }
     setSubmitting(true);
+    setBatch(null);setBatchKey("");setEdits({});setGenders({});setTranslationError("");
     setRun(null);
     setFeedback("");
     try {
       const next = await createDirectorRun({
-        text,
-        locale: "en",
+        text:groupPhotoId&&sharedSceneMode?text+"\nUse the selected saved group photo. "+(participantCount?"Write dialogue for exactly "+participantCount+" speaking participants. ":"")+"Do not generate a new image; speakers will be mapped to the selected photo.":text,
+        locale: source,
+        desired_duration_seconds:Number(duration),
         desired_scene_count: 1,
-        constraints: sharedSceneMode
+        constraints: { ...(sharedSceneMode
           ? {
               workflow: "shared_scene_conversation",
               conversation_mode: "shared_scene",
@@ -129,7 +219,7 @@ export default function MultiPersonFaceDirectorScreen({
               workflow: "face_cast_first",
               conversation_mode: "ordered_speaker_shots",
               human_review_required: true,
-            },
+            }), source_dialogue_locale:source,requested_output_locale:target,audience_country_code:country,audience_region_code:region||countries.find(x=>x.code===country)?.raw?.region_code||null },
       });
       if (mounted.current) setRun(next);
     } catch (error) {
@@ -137,19 +227,21 @@ export default function MultiPersonFaceDirectorScreen({
     } finally {
       if (mounted.current) setSubmitting(false);
     }
-  }, [brief, sharedSceneMode]);
+  }, [brief, sharedSceneMode, country, region, countries, locales, source, target, duration,groupPhotoId,participantCount]);
 
   const review = useCallback(
     async (approved: boolean) => {
-      if (!run) return;
+      if (!run || (approved && !canApprove) || translationBusy) return;
       setSubmitting(true);
       try {
         const next = await resumeDirectorRun(run.thread_id, {
           approved,
           feedback: feedback.trim() || null,
+          ...(approved && requiresTranslation ? approvalPayload(run,batch,edits,genders):{}),
         });
         if (mounted.current) {
           setRun(next);
+          setBatch(null);setBatchKey("");setEdits({});setGenders({});setTranslationError("");
           if (approved) setFeedback("");
         }
       } catch (error) {
@@ -158,7 +250,7 @@ export default function MultiPersonFaceDirectorScreen({
         if (mounted.current) setSubmitting(false);
       }
     },
-    [run, feedback]
+    [run, feedback, canApprove, translationBusy, requiresTranslation, batch, edits, genders]
   );
 
   const openFaceCast = useCallback(() => {
@@ -168,13 +260,14 @@ export default function MultiPersonFaceDirectorScreen({
       params: {
         storyId: readyStoryId,
         experience: sharedSceneMode ? "shared_scene" : "separate_faces",
+        ...(groupPhotoId?{groupPhotoId}:{}),
       },
     } as any);
-  }, [readyStoryId, sharedSceneMode]);
+  }, [readyStoryId, sharedSceneMode,groupPhotoId]);
 
   const reset = useCallback(() => {
     setRun(null);
-    setFeedback("");
+    setFeedback("");setBatch(null);setBatchKey("");setEdits({});setGenders({});
   }, []);
 
   return (
@@ -189,7 +282,7 @@ export default function MultiPersonFaceDirectorScreen({
         ]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.eyebrow}>MULTI-PERSON STUDIO</Text>
+        <Text style={styles.eyebrow}>CONVERSATION STUDIO</Text>
         <Text style={styles.title}>
           {sharedSceneMode
             ? "Turn one group photo into a real conversation"
@@ -201,6 +294,7 @@ export default function MultiPersonFaceDirectorScreen({
             : "Describe the people and situation. Creative Director proposes the cast and story plan for review before Face Studio generates anyone."}
         </Text>
 
+        {groupPhotoId&&sharedSceneMode?<Text style={styles.helper}>Saved group photo selected. Image generation is skipped after the photo is validated and mapped to the approved speakers.</Text>:null}
         {!run ? (
           <View style={styles.card}>
             <Text style={styles.label}>Creative brief</Text>
@@ -218,12 +312,18 @@ export default function MultiPersonFaceDirectorScreen({
               placeholderTextColor={STUDIO.faint}
               style={styles.input}
             />
+            {catalogError?<Pressable onPress={()=>void loadCatalog()}><Text style={styles.errorText}>{catalogError} · Tap to retry</Text></Pressable>:null}
+            <ConversationCatalogPicker label="Audience country" choices={countries} value={country} onChange={setCountry} disabled={!countries.length||submitting}/>
+            {regions.length>0?<ConversationCatalogPicker label="State / province / region (optional)" choices={[{code:"",label:"None"},...regions]} value={region} onChange={setRegion} disabled={submitting}/>:null}
+            <ConversationCatalogPicker label="Original dialogue language (English)" choices={locales.filter(x=>/^en-[A-Za-z0-9]+$/i.test(x.code))} value={source} onChange={setSource} disabled={!locales.length||submitting}/>
+            <ConversationCatalogPicker label="Target spoken language" choices={locales} value={target} onChange={setTarget} disabled={!locales.length||submitting}/>
+            <ConversationCatalogPicker label="Target duration" choices={[30,45,60,90].map(n=>({code:String(n),label:n+" seconds"}))} value={duration} onChange={setDuration} disabled={submitting}/>
             <Pressable
               onPress={submitBrief}
-              disabled={submitting || !brief.trim()}
+              disabled={submitting || !brief.trim() || !country || !locales.length}
               style={({ pressed }) => [
                 styles.primaryButton,
-                (submitting || !brief.trim()) && styles.disabled,
+                (submitting || !brief.trim() || !country || !locales.length) && styles.disabled,
                 pressed && styles.pressed,
               ]}
             >
@@ -328,6 +428,27 @@ export default function MultiPersonFaceDirectorScreen({
                     ? "Approve this conversation plan before choosing the group-photo source. No Face, Audio or Video provider cost is incurred until you explicitly check and confirm pricing."
                     : "Approve this Director plan to create the canonical Story and unlock the participant Face workflow. Or request a revision before any Face provider cost is incurred."}
                 </Text>
+                <Text style={styles.sectionTitle}>Review the original dialogue</Text>
+                {turns.map(t=><View key={t.turn_id} style={styles.sceneRow}><Text style={styles.participantName}>{t.speaker}</Text><Text style={styles.sceneText}>{t.text}</Text></View>)}
+                {requiresTranslation?<View>
+                  <Text style={styles.sectionTitle}>Language review · {source} → {target}</Text>
+                  <Text style={styles.helper}>Confirm each speaker’s gender and review every translated line. No dialogue is approved automatically.</Text>
+                  {speakers.map(s=><View key={s} style={styles.sceneRow}>
+                    <Text style={styles.label}>{s}</Text>
+                    <View style={{flexDirection:"row",gap:8}}>{(["female","male"] as const).map(g=><Pressable key={g} accessibilityRole="button" accessibilityState={{selected:genders[s]===g}} disabled={Boolean(batchKey)||translationBusy} style={[styles.secondaryButton,{flex:1},genders[s]===g&&{borderColor:STUDIO.accent,backgroundColor:STUDIO.accentFill}]} onPress={()=>setGenders(previous=>({...previous,[s]:g}))}><Text style={styles.secondaryText}>{g}</Text></Pressable>)}</View>
+                  </View>)}
+                  {!batchKey?<Pressable style={[styles.primaryButton,(!gendersConfirmed||translationBusy)&&styles.disabled]} disabled={!gendersConfirmed||translationBusy} onPress={()=>void prepareTranslation()}><Text style={styles.primaryText}>Translate conversation</Text></Pressable>:<Pressable style={styles.secondaryButton} disabled={translationBusy} onPress={()=>void refreshBatch(batchKey).catch(e=>setTranslationError(errorMessage(e)))}><Text style={styles.secondaryText}>Check translation status</Text></Pressable>}
+                  {translationBusy||Boolean(batchKey&&!translationTerminal(batch))?<ActivityIndicator color={STUDIO.accent}/>:null}
+                  {translationError?<Text style={styles.errorText}>{translationError}</Text>:null}
+                  {matching&&batch?.turns.map(t=><View key={t.turn_id} style={styles.sceneRow}>
+                    <Text style={styles.participantName}>{t.speaker} · {t.state.replace(/_/g," ")}</Text>
+                    <Text style={styles.sceneText}>{t.source_text}</Text>
+                    {t.quality_code?<Text style={styles.helper}>{t.quality_code.replace(/_/g," ")}</Text>:null}
+                    <TextInput multiline value={edits[t.turn_id]??t.text} editable={!translationBusy&&["validated","needs_review","edited_pending_approval"].includes(t.state)} onChangeText={value=>setEdits(prev=>({...prev,[t.turn_id]:value}))} style={styles.feedbackInput}/>
+                    {edits[t.turn_id]!==undefined&&edits[t.turn_id]!==t.text?<Pressable disabled={translationBusy||!edits[t.turn_id].trim()} style={styles.primaryButton} onPress={()=>void changeTranslation(t.turn_id,"edit")}><Text style={styles.primaryText}>Save correction</Text></Pressable>:null}
+                    {t.state==="needs_review"?<Pressable disabled={translationBusy} style={styles.secondaryButton} onPress={()=>void changeTranslation(t.turn_id,"retry")}><Text style={styles.secondaryText}>Retry this line</Text></Pressable>:null}
+                  </View>)}
+                </View>:null}
                 <TextInput
                   value={feedback}
                   onChangeText={setFeedback}
@@ -339,14 +460,14 @@ export default function MultiPersonFaceDirectorScreen({
                 />
                 <Pressable
                   onPress={() => void review(true)}
-                  disabled={submitting}
+                  disabled={submitting || translationBusy || !canApprove}
                   style={({ pressed }) => [
                     styles.primaryButton,
-                    submitting && styles.disabled,
+                    (submitting || translationBusy || !canApprove) && styles.disabled,
                     pressed && styles.pressed,
                   ]}
                 >
-                  <Text style={styles.primaryText}>Approve Director plan</Text>
+                  <Text style={styles.primaryText}>Approve & continue</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void review(false)}

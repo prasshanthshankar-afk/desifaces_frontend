@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { Image as ExpoImage } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 
 import DFHeader from "../../core/ui/DFHeader";
@@ -26,6 +26,8 @@ import {
   canReuseAsStandaloneFace,
   itemMatchesSavedWorkCategory,
   savedWorkCategory,
+  savedConversationTarget,
+  libraryIdentity,
   type SavedWorkCategory,
 } from "./libraryTaxonomy";
 
@@ -630,6 +632,7 @@ export default function MediaLibraryScreen() {
     mode === "pick-audio" ? "audio" :
     initialFilter
   );
+  useEffect(()=>{setFilter(mode==="pick-face"?"face":mode==="pick-audio"?"audio":initialFilter);},[mode,initialFilter]);
   const [selectedFaceId, setSelectedFaceId] = useState<string>("");
   const [selectedAudioId, setSelectedAudioId] = useState<string>("");
 
@@ -654,32 +657,37 @@ export default function MediaLibraryScreen() {
   const planLabel = String(snapshot?.planName || "Free").trim() || "Free";
   const usageLabel = `${formatCredits(availableCredits)} available • ${formatCredits(reservedCredits, "0 credits")} reserved • ${formatCredits(usedCredits)} used`;
 
-  const query = useQuery({
-    queryKey: ["dashboard-library-screen", token ? String(token).slice(0, 8) : "t0", filter],
+  const query = useInfiniteQuery({
+    queryKey: ["dashboard-library-screen", authUserId, filter],
+    initialPageParam: 0,
+    getNextPageParam: (last: LibraryResponse, _pages, offset) => {const count=last.items?.length||0;return count && (typeof last.total==="number" ? offset+count<last.total : count===50) ? offset+count:undefined;},
     enabled: !!token && isReady && isAuthed,
     staleTime: 0,
     refetchOnMount: "always",
     refetchOnReconnect: true,
     refetchOnWindowFocus: true,
     retry: 0,
-    queryFn: async () =>
+    queryFn: async ({pageParam}):Promise<LibraryResponse> =>
       fetchLibrary({
         token,
         logout: logout ?? (async () => {}),
         type: filter,
         limit: 50,
-        offset: 0,
+        offset: pageParam,
       }),
   });
 
   const items = useMemo(() => {
-    const raw = Array.isArray(query.data?.items) ? query.data?.items ?? [] : [];
+    const seen=new Set<string>();
+    const raw=(query.data?.pages||[]).flatMap(p=>p.items||[]).filter(item=>{
+      const id=libraryIdentity(item);if(!id)return true;if(seen.has(id))return false;seen.add(id);return true;
+    });
     return raw.filter((item) => {
       if (mode === "pick-face") return item?.studio === "face" && canReuseAsStandaloneFace(item);
       if (mode === "build-fusion") {
-        return (item?.studio === "face" && canReuseAsStandaloneFace(item)) || item?.studio === "audio";
+        return (item?.studio === "face" && canReuseAsStandaloneFace(item)) || (item?.studio === "audio" && savedWorkCategory(item)==="audio");
       }
-      if (mode === "pick-audio") return item?.studio === "audio";
+      if (mode === "pick-audio") return item?.studio === "audio" && savedWorkCategory(item)==="audio";
       return itemMatchesSavedWorkCategory(item, filter);
     });
   }, [filter, query.data, mode]);
@@ -793,6 +801,7 @@ export default function MediaLibraryScreen() {
   const openItem = useCallback(
     async (item: LibraryItem) => {
       if (item?.studio === "face") {
+        if (!canReuseAsStandaloneFace(item)) {router.push({pathname:"/media/viewer",params:{type:"image",url:pickFaceUrl(item),title:cleanParam(item.title)||"Saved photo"}} as any);return;}
         const { imageUrl, faceArtifactId, faceMediaAssetId, faceProfileId, gender, aspectRatio } =
           await resolveFaceReuseData(item, { token, userId: authUserId });
         await applyFace(item);
@@ -861,6 +870,8 @@ export default function MediaLibraryScreen() {
   );
 
   const primaryActionLabel = useCallback((item: LibraryItem) => {
+    if(mode==="browse"&&savedWorkCategory(item)==="group-photos"&&pickFaceMediaAssetId(item))return "Reuse group photo";
+    if (mode === "browse" && savedConversationTarget(item))return "Resume conversation";
     if (mode === "pick-face" && item?.studio === "face" && canReuseAsStandaloneFace(item)) return "Use face";
     if (mode === "pick-audio" && item?.studio === "audio") return "Use audio";
     if (mode === "build-fusion") {
@@ -876,6 +887,11 @@ export default function MediaLibraryScreen() {
 
   const onPrimaryAction = useCallback(
     async (item: LibraryItem) => {
+      if(mode==="browse"&&savedWorkCategory(item)==="group-photos"&&pickFaceMediaAssetId(item)){
+        router.push({pathname:"/(tabs)/conversation",params:{experience:"shared_scene",groupPhotoId:pickFaceMediaAssetId(item),participantCount:String(groupParticipantCount(item)||"")}} as any);return;
+      }
+      const resume=savedConversationTarget(item);
+      if(mode==="browse"&&resume){router.push({pathname:"/(tabs)/face/story/[storyId]",params:resume} as any);return;}
       if (mode === "pick-face" && item?.studio === "face") {
         await applyFace(item);
         router.back();
@@ -975,7 +991,7 @@ export default function MediaLibraryScreen() {
               <Pressable onPress={() => void openItem(item)} style={styles.secondaryBtn}>
                 <Text style={styles.secondaryBtnText}>{isVideo ? "Preview" : "Open"}</Text>
               </Pressable>
-              {!isVideo ? (
+              {!isVideo || (mode==="browse" && savedConversationTarget(item)) ? (
                 <Pressable onPress={() => void onPrimaryAction(item)} style={[styles.primaryBtn, active ? styles.primaryBtnActive : null]}>
                   <Text style={styles.primaryBtnText}>{primaryActionLabel(item)}</Text>
                 </Pressable>
@@ -985,7 +1001,7 @@ export default function MediaLibraryScreen() {
         </View>
       );
     },
-    [openItem, onPrimaryAction, primaryActionLabel, selectedFaceId, selectedAudioId]
+    [openItem, onPrimaryAction, primaryActionLabel, selectedFaceId, selectedAudioId, mode]
   );
 
   const title =
@@ -1091,12 +1107,14 @@ export default function MediaLibraryScreen() {
               <Text style={styles.retryBtnText}>Retry</Text>
             </Pressable>
           </View>
-        ) : items.length === 0 ? (
-          <EmptyState text="Create a few Face, Audio, or Fusion outputs, then come back here to reuse them." />
         ) : (
           <FlatList
             data={items}
-            keyExtractor={(item, index) => cleanParam(item?.library_id) || `${item?.studio}:${index}`}
+            keyExtractor={(item, index) => libraryIdentity(item) || `${item?.studio}:${index}`}
+            onEndReached={()=>{if(query.hasNextPage&&!query.isFetchingNextPage)void query.fetchNextPage();}}
+            onEndReachedThreshold={0.4}
+            ListEmptyComponent={!query.hasNextPage?<EmptyState text="No saved work in this collection yet."/>:null}
+            ListFooterComponent={query.hasNextPage?<Pressable disabled={query.isFetchingNextPage} onPress={()=>void query.fetchNextPage()} style={styles.retryBtn}><Text style={styles.retryBtnText}>{query.isFetchingNextPage?"Loading…":"Load more"}</Text></Pressable>:null}
             renderItem={renderRow}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}

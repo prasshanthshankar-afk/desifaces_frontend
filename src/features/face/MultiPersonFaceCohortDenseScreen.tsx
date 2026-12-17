@@ -54,6 +54,7 @@ import {
 
 type Props = {
   storyId: string;
+  workflowId?:string;
   onUseSavedFace?: (participantId: string) => void;
   reusedFaceUrls?: Record<string, string>;
 };
@@ -100,6 +101,7 @@ function previewCredits(preview: FacePricingPreview | undefined): number | null 
 
 export default function MultiPersonFaceCohortDenseScreen({
   storyId,
+  workflowId,
   onUseSavedFace,
   reusedFaceUrls,
 }: Props) {
@@ -147,7 +149,7 @@ export default function MultiPersonFaceCohortDenseScreen({
     try {
       const [nextWorkspace, initialWorkflow] = await Promise.all([
         getStoryWorkspace(storyId),
-        ensureStoryStudioWorkflow(storyId),
+        ensureStoryStudioWorkflow(storyId,undefined,workflowId),
       ]);
       let latestWorkflow = initialWorkflow;
       const recoverable = faceStages(initialWorkflow).filter((stage) =>
@@ -181,7 +183,7 @@ export default function MultiPersonFaceCohortDenseScreen({
         setRefreshing(false);
       }
     }
-  }, [hydrateMedia, storyId]);
+  }, [hydrateMedia, storyId,workflowId]);
 
   useEffect(() => { void load(); }, [load]);
 

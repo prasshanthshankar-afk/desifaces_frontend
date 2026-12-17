@@ -1,3 +1,4 @@
+import { savedWorkCategory } from "../media/libraryTaxonomy";
 import React from "react";
 import {
   View,
@@ -953,15 +954,18 @@ function buildRunwayDisplay(data: any, snapshot: any) {
   };
 }
 
+function DashboardConversationShortcut(){return <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{borderWidth:1,borderColor:DF.border,borderRadius:14,padding:14,marginVertical:8}}><Text style={{color:DF.text,fontSize:15,fontWeight:"800"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:12,marginTop:4}}>Create group-photo and multi-person conversations</Text></Pressable>;}
 function buildLibrarySummary(library: DashboardLibraryResponse | null | undefined) {
   const items = Array.isArray(library?.items) ? library?.items ?? [] : [];
-  const faces = items.filter((item) => item?.studio === "face");
+  const faces = items.filter((item) => item?.studio === "face" && savedWorkCategory(item)!=="group-photos");
+  const groupPhotos=items.filter(item=>savedWorkCategory(item)==="group-photos");
   const videos = uniqueFinalVideos(items.filter((item) => item?.studio === "video"));
 
   return {
     faces,
+    groupPhotos,
     videos,
-    total: faces.length + videos.length,
+    total: items.length,
     faceCount: faces.length,
     videoCount: videos.length,
   };
@@ -1123,7 +1127,7 @@ export default function ClassicDashboard({
     return libraryVm.faces.length
       ? libraryVm.faces
       : Array.isArray(data?.face_carousel)
-        ? data.face_carousel
+        ? data.face_carousel.filter((item:any)=>savedWorkCategory(item)!=="group-photos")
         : [];
   }, [data, libraryVm]);
 
@@ -1407,11 +1411,12 @@ export default function ClassicDashboard({
               <Text style={styles.actionPrimaryText}>Plan</Text>
             </Pressable>
             <Pressable onPress={goFace} style={styles.actionSecondary}>
-              <Text style={styles.actionSecondaryText}>Create fresh</Text>
+              <Text style={styles.actionSecondaryText}>Creator Studio</Text>
             </Pressable>
           </View>
         </View>
 
+        <DashboardConversationShortcut/>
         <SpendingSummaryCard token={token} />
 
         <View style={styles.savedWorkCard}>
@@ -1438,6 +1443,10 @@ export default function ClassicDashboard({
           </View>
         </View>
 
+        <Pressable accessibilityRole="button" onPress={()=>router.push({pathname:"/media/library",params:{type:"group-photos"}} as any)} style={{padding:12,borderRadius:14,borderWidth:1,borderColor:DF.border,marginVertical:8}}>
+          <Text style={{color:DF.text,fontWeight:"800",fontSize:14}}>Group Photos · View all</Text>
+          <Text style={{color:DF.textSoft,fontSize:12,marginTop:4}}>{libraryVm.groupPhotos.length} recent group photos</Text>
+        </Pressable>
         <View style={styles.mediaRow}>
           <View style={styles.mediaCol}>
             <SectionTitle

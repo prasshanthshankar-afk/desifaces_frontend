@@ -1,3 +1,4 @@
+import CreatorCapabilityTabs from "../../core/studio/CreatorCapabilityTabs";
 
 import { useIsFocused } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -524,44 +525,6 @@ function normalizeAudioVariants(status: any): VariantAudio[] {
     .filter((v: any) => !!cleanParam(v.audio_url));
 }
 
-
-function Stepper({ step }: { step: 1 | 2 | 3 }) {
-  const Item = ({ n, label }: { n: 1 | 2 | 3; label: string }) => {
-    const active = step === n;
-    const done = step > n;
-    return (
-      <View style={{ flex: 1, alignItems: "center" }}>
-        <View
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 14,
-            alignItems: "center",
-            justifyContent: "center",
-            borderWidth: 1,
-            borderColor: done ? "rgba(248,184,72,0.55)" : DF.border,
-            backgroundColor: active ? "rgba(232,152,56,0.22)" : "rgba(255,255,255,0.04)",
-          }}
-        >
-          <Text style={{ color: DF.text, fontWeight: "900", fontSize: 12 }}>{n}</Text>
-        </View>
-        <Text style={{ color: active ? DF.text : DF.muted, marginTop: 6, fontWeight: "800", fontSize: 11 }}>
-          {label}
-        </Text>
-      </View>
-    );
-  };
-
-  return (
-    <View style={{ flexDirection: "row", gap: 10, paddingHorizontal: 14, paddingTop: 8 }}>
-      <Item n={1} label="Face" />
-      <View style={{ width: 22, height: 1, alignSelf: "center", backgroundColor: "rgba(255,255,255,0.10)" }} />
-      <Item n={2} label="Audio" />
-      <View style={{ width: 22, height: 1, alignSelf: "center", backgroundColor: "rgba(255,255,255,0.10)" }} />
-      <Item n={3} label="Fusion" />
-    </View>
-  );
-}
 
 function GlassCard({ children, style }: { children: React.ReactNode; style?: any }) {
   return (
@@ -1533,7 +1496,8 @@ export default function AudioStudioScreen() {
   const [text, setText] = useState("");
   const [countryCode, setCountryCode] = useState<string | null>(null);
   const [targetLocale, setTargetLocale] = useState("");
-  const sourceLanguage = "en";
+  const sourceLanguage = "auto";
+  const [translateRequested,setTranslateRequested]=useState(false);
 
   const [voice, setVoice] = useState<string | null>(null);
   const [context, setContext] = useState<string>("");
@@ -1935,9 +1899,9 @@ export default function AudioStudioScreen() {
   const selectedTargetLocale = filteredLocales.find((x) => x.code === targetLocale) ?? null;
   const localeLabel = selectedTargetLocale?.label ?? targetLocale;
   const countryLabel = countryOptions.find((x) => x.code === countryCode)?.label ?? "Select";
-  const sourceLabel = "English";
-  const targetLanguageCode = cleanParam(selectedTargetLocale?.languageCode).toLowerCase();
-  const translate = !!targetLocale && targetLanguageCode !== "en";
+  const sourceLabel = "Auto-detect";
+  const translationSupported=(selectedTargetLocale?.raw as any)?.translate_supported!==false;
+  const translate = !!targetLocale && translationSupported && translateRequested;
   const selectedVoice = faceCompatibleVoices.find((x) => x.key === voice) ?? null;
   const voiceLabel = selectedVoice?.label ?? (voice ?? "Select");
   const faceSpeakerGender = normalizeAudioGender(effectiveFaceGender);
@@ -2907,7 +2871,7 @@ useEffect(() => {
         setStatusText("Session expired. Please login again, then tap Generate.");
         animateTo(0, 350);
       } else {
-        setStatusText(e?.message ?? "Generate failed.");
+        setStatusText(String(e?.message||"").includes("no_approved_translation_direction")?"Translation is not approved for this language direction. Choose Use script as written, refresh pricing, and try again.":e?.message ?? "Generate failed.");
         animateTo(0, 350);
       }
     } finally {
@@ -3671,9 +3635,14 @@ const proceedToFusion = useCallback(
         </View>
 
         <Text style={{ color: DF.muted, fontWeight: "700", fontSize: 11, marginTop: 8 }}>
-          English is the fixed source language. Translation turns on automatically when the selected target language is not English.
+          {translate?"Translate the original script before voice generation.":"Speak the script exactly as written. Translation is off by default."}
         </Text>
 
+        <View style={{ flexDirection:"row",gap:8,marginTop:10 }}>
+          <CompactChip label="Translation" value="Use script as written" active={!translate} disabled={locked} onPress={()=>setTranslateRequested(false)}/>
+          <CompactChip label="Translation" value="Translate automatically" active={translate} disabled={locked||!targetLocale||!translationSupported} onPress={()=>setTranslateRequested(true)}/>
+        </View>
+        {!translationSupported?<Text style={{color:DF.muted,fontSize:12}}>This locale supports speech only.</Text>:null}
         <Text style={{ color: DF.muted, fontWeight: "800", fontSize: 12, marginTop: 12, marginBottom: 6 }}>
           Context (optional)
         </Text>
@@ -3967,7 +3936,7 @@ const proceedToFusion = useCallback(
   return (
     <View style={{ flex: 1, backgroundColor: DF.night }}>
       <DFHeader
-        subtitle="Audio Studio"
+        subtitle="Creator Studio"
         planLabel={livePlanLabel}
         usageLabel={liveUsageLabel}
         availableCredits={pricingDisplay.availableCredits}
@@ -3979,7 +3948,7 @@ const proceedToFusion = useCallback(
         onMenuPress={openHamburgerMenu}
         onPressMeta={openPlanScreen}
       />
-      <Stepper step={2} />
+      <CreatorCapabilityTabs active="voice" />
 
       <FlatList
         data={variants}
@@ -4005,6 +3974,7 @@ const proceedToFusion = useCallback(
         selectedCode={countryCode}
         onClose={() => setOpenCountry(false)}
         onSelect={(x) => {
+          setTranslateRequested(false);
           setCountryCode(x.code);
           setTargetLocale("");
           setVoice(null);
@@ -4018,6 +3988,7 @@ const proceedToFusion = useCallback(
         selectedCode={targetLocale}
         onClose={() => setOpenLocale(false)}
         onSelect={(x) => {
+          setTranslateRequested(false);
           setTargetLocale(x.code);
           setVoice(null);
         }}

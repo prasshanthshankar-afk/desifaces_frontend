@@ -57,7 +57,7 @@ function one(value: unknown): string | undefined {
 function screenFromPath(pathname: string, override?: string) {
   if (override) return override;
   const path = String(pathname || "").toLowerCase();
-  if (path.includes("/face/story/")) return "story";
+  if (path.includes("/conversation") || path.includes("/face/story/")) return "story";
   if (path.includes("/face")) return "face_studio";
   if (path.includes("/audio")) return "audio_studio";
   if (path.includes("/fusion")) return "fusion_studio";
@@ -75,7 +75,7 @@ function labelForScreen(screen: string) {
     story_audio: "Story · Audio",
     story_fusion: "Story · Fusion",
     story_story_final: "Story · Final",
-    story: "Story Studio",
+    story: "Conversation Studio",
     face_studio: "Face Studio",
     audio_studio: "Audio Studio",
     fusion_studio: "Fusion Studio",
@@ -107,6 +107,12 @@ function storyIdFromActionHref(href?: string | null) {
 }
 
 export default function AssistantOverlay() {
+  const { isAuthed, isReady, userId, email } = useAuth();
+  if (!isReady || !isAuthed || !(userId || email)) return null;
+  return <AuthenticatedAssistantOverlay key={userId || email!} />;
+}
+
+function AuthenticatedAssistantOverlay() {
   const { isAuthed, isReady } = useAuth();
   const { override } = useAssistantContext();
   const pathname = usePathname();
@@ -183,10 +189,13 @@ export default function AssistantOverlay() {
   const handleAction = useCallback((action: AssistantAction) => {
     const storyId = storyIdFromActionHref(action.href);
     if (storyId) {
+      const query = new URLSearchParams(String(action.href || "").split("?")[1]?.split("#")[0] || "");
+      const workflowId = query.get("workflow_id") || query.get("workflowId");
+      const experience = query.get("experience");
       setOpen(false);
       router.push({
         pathname: "/(tabs)/face/story/[storyId]",
-        params: { storyId },
+        params: { storyId, resumeOnly: "1", ...(workflowId ? { workflowId } : {}), ...(experience === "shared_scene" || experience === "separate_faces" ? { experience } : {}) },
       } as any);
       return;
     }

@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 import { Platform } from "react-native";
 
 type Extra = {
+  DF_ENV?: string;
   CORE_IOS?: string;
   CORE_ANDROID?: string;
   CORE?: string;
@@ -66,11 +67,14 @@ const PRODUCTION_DEFAULTS = {
 } as const;
 
 const DEV_APP =
+  extra.DF_ENV === "development" ||
   Boolean(__DEV__) ||
   String(Constants.expoConfig?.name || "")
     .trim()
     .toLowerCase()
     .endsWith(" dev");
+
+export const DF_IS_DEV = DEV_APP;
 
 function normalizeBase(value: string) {
   return value.replace(/\/+$/, "");
@@ -87,7 +91,11 @@ function pick(
     (Platform.OS === "ios" ? ios : android) ||
     fallback;
 
-  if (configured) return normalizeBase(configured);
+  if (configured) {
+    if (DEV_APP && /^https:\/\/api\.desifaces\.ai(?:\/|$)/i.test(configured)) throw new Error(`[desifaces] ${label} cannot use production in a DEV build.`);
+    if (extra.DF_ENV === "production" && !/^https:\/\/api\.desifaces\.ai(?:\/|$)/i.test(configured)) throw new Error(`[desifaces] ${label} must use the production gateway in a production build.`);
+    return normalizeBase(configured);
+  }
 
   if (DEV_APP) {
     throw new Error(
@@ -107,7 +115,7 @@ function pickOptional(
   productionDefault?: string
 ) {
   const configured = (Platform.OS === "ios" ? ios : android) || fallback;
-  if (configured) return normalizeBase(configured);
+  if (configured) return pick("ASSISTANT", ios, android, fallback, productionDefault);
   return DEV_APP ? "" : normalizeBase(productionDefault || "");
 }
 
