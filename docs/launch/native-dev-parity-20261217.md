@@ -6,7 +6,7 @@ fix/dev-saved-workflow-resume-20261216 at ecef480a40e56fd0975d901803ceefe20af14e
 No server deployment or production data migration is included.
 
 ## Device acceptance
-Use Node 20 (or a version supported by Expo SDK 55), npm ci, and Xcode for iOS
+Use Node 22.13+ or 24 (with native TypeScript stripping for the contract tests and Expo SDK 55 compatibility), npm ci, and Xcode for iOS
 or the Android SDK/JDK for Android. From a clean worktree, run:
 ```sh
 npm ci

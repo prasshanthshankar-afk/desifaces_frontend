@@ -151,17 +151,19 @@ assert 'onPress={() => setDraft(action.label)}' not in piku, 'legacy non-navigat
 # Production store identity is a launch gate. Development bundle/package IDs
 # must never ship through the production EAS profile.
 for marker in (
-    'name: "desifaces.ai"',
-    'scheme: "desifaces"',
-    'bundleIdentifier: "ai.desifaces.app"',
-    'package: "ai.desifaces.app"',
+    'name: localDev ? "desifaces Dev" : "desifaces.ai"',
+    'scheme: localDev ? "desifaces-dev" : "desifaces"',
+    'bundleIdentifier: localDev ? "ai.desifaces.app.dev" : "ai.desifaces.app"',
+    'package: localDev ? "ai.desifaces.app.dev" : "ai.desifaces.app"',
     '"production"',
     '"distribution": "store"',
     '"environment": "production"',
 ):
     assert marker in (app_config + eas_config), marker
-for forbidden in ('desifaces.ai Dev', 'desifaces-dev', 'ai.desifaces.app.dev'):
-    assert forbidden not in app_config, forbidden
+assert 'localDev && process.env.EXPO_PUBLIC_DF_ENV !== "development"' in app_config
+import json
+assert json.loads(eas_config)["build"]["production"]["env"]["EXPO_PUBLIC_DF_ENV"] == "production"
+assert "DF_NATIVE_VARIANT" not in json.loads(eas_config)["build"]["production"]["env"]
 
 # Group-photo launch parity: group image creation supports 2+ people while
 # shared-scene Audio/Video remains limited to exactly two people for launch.
