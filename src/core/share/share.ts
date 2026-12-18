@@ -1,4 +1,4 @@
-import * as ExpoFileSystem from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 
 export type ShareMediaType = "image" | "audio" | "video";
 
@@ -43,18 +43,9 @@ async function getExpoSharing() {
 }
 
 function getWritableDirectory(): string | null {
-  const fsAny = ExpoFileSystem as any;
-  const candidate =
-    fsAny.cacheDirectory ||
-    fsAny.documentDirectory ||
-    fsAny.Paths?.cache?.uri ||
-    fsAny.Paths?.cacheDirectory?.uri ||
-    fsAny.Paths?.document?.uri ||
-    fsAny.Paths?.documentDirectory?.uri ||
-    null;
-
+  const candidate = Paths.cache?.uri || Paths.document?.uri || null;
   if (!candidate) return null;
-  return String(candidate).endsWith("/") ? String(candidate) : `${String(candidate)}/`;
+  return candidate.endsWith("/") ? candidate : `${candidate}/`;
 }
 
 function extensionFromUrl(url: string): string {
@@ -82,36 +73,30 @@ function resolveMediaFormat(url: string, requestedType?: ShareMediaType) {
   return { extension, mimeType: format.mimeType, uti: format.uti };
 }
 
-async function deleteLocalFile(uri: string) {
-  const fsAny = ExpoFileSystem as any;
+function deleteLocalFile(uri: string) {
   try {
-    if (typeof fsAny.deleteAsync === "function") {
-      await fsAny.deleteAsync(uri, { idempotent: true });
-      return;
-    }
-    if (typeof fsAny.File === "function") {
-      const file = new fsAny.File(uri);
-      if (typeof file.delete === "function") await Promise.resolve(file.delete());
-    }
+    const file = new File(uri);
+    if (file.exists) file.delete();
   } catch {
     // Best-effort cache cleanup must not turn a successful share into an error.
   }
 }
 
 async function downloadToLocalFile(url: string, localPath: string): Promise<{ uri: string }> {
-  const fsAny = ExpoFileSystem as any;
-
-  if (typeof fsAny.downloadAsync === "function") {
-    return fsAny.downloadAsync(url, localPath);
+  const destination = new File(localPath);
+  try {
+    // SDK 55 exposes deprecated functions that throw at runtime. Use the typed
+    // modern API directly; downloadFileAsync is static on File, not the module.
+    const result = await File.downloadFileAsync(url, destination);
+    if (!result.exists || result.size <= 0) {
+      throw new Error("The downloaded media file is empty or unavailable.");
+    }
+    return { uri: result.uri };
+  } catch (error) {
+    // Android can leave a partially downloaded file on disk after a failure.
+    deleteLocalFile(destination.uri);
+    throw error;
   }
-
-  if (typeof fsAny.File === "function" && typeof fsAny.downloadFileAsync === "function") {
-    const file = new fsAny.File(localPath);
-    const result = await fsAny.downloadFileAsync(url, file);
-    return { uri: result?.uri || result?.file?.uri || file?.uri || localPath };
-  }
-
-  throw new Error("expo-file-system download API unavailable");
 }
 
 export async function shareUrl(inputUrl: string, opts: ShareUrlOpts = {}) {
@@ -146,7 +131,7 @@ export async function shareUrl(inputUrl: string, opts: ShareUrlOpts = {}) {
   try {
     await Sharing.shareAsync(result.uri, sharingOptions);
   } finally {
-    await deleteLocalFile(result.uri);
+    deleteLocalFile(result.uri);
   }
 }
 
