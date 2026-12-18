@@ -15,9 +15,9 @@ export default function CreatorCapabilityTabs({ active }: { active: CreatorTab }
   </View>;
 }
 const styles = StyleSheet.create({
-  row:{flexDirection:"row",gap:8,paddingHorizontal:14,paddingVertical:8},
-  button:{flex:1,minHeight:44,borderRadius:12,borderWidth:1,borderColor:DF.border,alignItems:"center",justifyContent:"center",backgroundColor:DF.surface},
+  row:{flexDirection:"row",gap:8,paddingHorizontal:16,paddingVertical:8},
+  button:{flex:1,minWidth:0,paddingVertical:10,paddingHorizontal:4,minHeight:48,borderRadius:12,borderWidth:1,borderColor:DF.border,alignItems:"center",justifyContent:"center",backgroundColor:DF.surface},
   active:{borderColor:DF.brandStrong,backgroundColor:DF.brandSoft},
-  label:{color:DF.textSoft,fontSize:14,fontWeight:"700"},
+  label:{color:DF.textSoft,fontSize:14,fontWeight:"700",textAlign:"center"},
   selected:{color:DF.brandStrong},
 });

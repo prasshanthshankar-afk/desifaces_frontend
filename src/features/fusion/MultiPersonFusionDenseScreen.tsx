@@ -21,6 +21,7 @@ import {
   StatusPill,
   STUDIO,
   StudioHero,
+  StoryWorkflowProgress,
   Surface,
   useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
@@ -445,9 +446,10 @@ export default function MultiPersonFusionDenseScreen({
         <StudioHero
           eyebrow="STORY • FUSION"
           title={workspace?.title || "Create your scene"}
-          subtitle="Bring the approved cast, voices and dialogue together into the final talking-video scene. Independent clips are created in parallel, then assembled in story order."
-          right={<ProgressLine current={approvedScenes} total={stages.length} label="Scenes" />}
+          subtitle="Create and review scenes with your approved cast and voices."
+
         />
+        <StoryWorkflowProgress active="fusion" canonicalStage={workflow?.current_stage} complete={complete} />
 
         {message ? <Surface style={styles.messageBox} accent><Text style={styles.messageText}>{message}</Text></Surface> : null}
 
@@ -692,7 +694,7 @@ export default function MultiPersonFusionDenseScreen({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: STUDIO.bg },
-  content: { width: "100%", alignSelf: "center", paddingTop: 10, paddingBottom: 120, gap: 10 },
+  content: { width: "100%", alignSelf: "center", paddingTop: 16, paddingBottom: 28, gap: 16 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
   helper: { color: STUDIO.muted, fontSize: 11, fontWeight: "700" },
   messageBox: { padding: 10 },
@@ -700,9 +702,9 @@ const styles = StyleSheet.create({
   readinessCard: { padding: 11, gap: 10 },
   readinessHeader: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
   readinessTitle: { color: STUDIO.text, fontSize: 13, fontWeight: "900" },
-  readinessMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
+  readinessMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
   readinessGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  readinessItem: { minWidth: "46%", flexGrow: 1, flexBasis: 150, flexDirection: "row", alignItems: "center", gap: 8, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft },
+  readinessItem: { minWidth: 0, flexGrow: 1, flexBasis: 140, flexDirection: "row", alignItems: "center", gap: 8, padding: 8, borderRadius: 10, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft },
   readinessDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 1, borderColor: STUDIO.border, alignItems: "center", justifyContent: "center" },
   readinessDotReady: { borderColor: "#3B9B68", backgroundColor: "rgba(59,155,104,0.16)" },
   readinessCheck: { color: "#8CE0AE", fontSize: 10, fontWeight: "900" },
@@ -714,33 +716,33 @@ const styles = StyleSheet.create({
   checkboxActive: { backgroundColor: STUDIO.accentFill, borderColor: STUDIO.accentBorder },
   checkmark: { color: STUDIO.accent, fontSize: 12, fontWeight: "900" },
   consentTitle: { color: STUDIO.text, fontSize: 13, lineHeight: 18, fontWeight: "900" },
-  consentMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
+  consentMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
   sceneCard: { padding: 11, gap: 10 },
   sceneHeader: { flexDirection: "row", alignItems: "flex-start", gap: 9 },
   sceneNumber: { width: 32, height: 32, borderRadius: 10, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft, alignItems: "center", justifyContent: "center" },
   sceneNumberText: { color: STUDIO.accentText, fontSize: 13, fontWeight: "900" },
   sceneTitle: { color: STUDIO.text, fontSize: 15, lineHeight: 18, fontWeight: "900", letterSpacing: -0.15 },
-  sceneMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
+  sceneMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
   productionProgress: { flexDirection: "row", alignItems: "center", gap: 10, padding: 10, borderRadius: 12, backgroundColor: STUDIO.surfaceSoft, borderWidth: 1, borderColor: STUDIO.accentBorder },
   progressTitle: { color: STUDIO.text, fontSize: 13, lineHeight: 18, fontWeight: "900" },
   progressMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 3 },
   progressEta: { color: STUDIO.accentText, fontSize: 11, lineHeight: 16, fontWeight: "900", marginTop: 3 },
   progressReassurance: { color: STUDIO.faint, fontSize: 10, lineHeight: 14, fontWeight: "700", marginTop: 3 },
   priceCard: { borderRadius: 11, borderWidth: 1, borderColor: STUDIO.accentBorder, backgroundColor: STUDIO.accentFill, padding: 10, gap: 8 },
-  priceHeader: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  priceHeader: { gap: 8 },
   priceKicker: { color: STUDIO.accentText, fontSize: 10, lineHeight: 14, fontWeight: "900", letterSpacing: 0.2 },
   priceTotal: { color: STUDIO.text, fontSize: 17, lineHeight: 21, fontWeight: "900", marginTop: 2 },
-  priceExplain: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
+  priceExplain: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
   priceBillingBasis: { color: STUDIO.accentText, fontSize: 10, lineHeight: 14, fontWeight: "800", marginTop: 4 },
   detailsToggle: { color: STUDIO.accentText, fontSize: 11, lineHeight: 15, fontWeight: "900", paddingVertical: 4 },
   priceDetails: { gap: 5, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: STUDIO.border, paddingTop: 7 },
-  priceDetailRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  priceDetailRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 },
   priceDetailName: { flex: 1, color: STUDIO.text, fontSize: 11, lineHeight: 15, fontWeight: "700" },
-  priceDetailValue: { color: STUDIO.accentText, fontSize: 11, lineHeight: 15, fontWeight: "900" },
+  priceDetailValue: { flexShrink: 1, color: STUDIO.accentText, fontSize: 11, lineHeight: 15, fontWeight: "900" },
   finalMedia: { gap: 7 },
   finalMediaTitle: { color: STUDIO.text, fontSize: 12, fontWeight: "900" },
   video: { width: "100%", aspectRatio: 16 / 9, borderRadius: 12, backgroundColor: "#000" },
-  finalMediaMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700" },
+  finalMediaMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500" },
   actions: { width: "100%", gap: 7 },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 2 },
   footerTitle: { color: STUDIO.text, fontSize: 11, fontWeight: "900" },
@@ -750,7 +752,7 @@ const styles = StyleSheet.create({
   confirmationEyebrow: { color: STUDIO.accentText, fontSize: 10, lineHeight: 14, fontWeight: "900", letterSpacing: 0.2 },
   confirmationTitle: { color: STUDIO.text, fontSize: 15, lineHeight: 20, fontWeight: "900" },
   confirmationPrice: { color: STUDIO.accentText, fontSize: 20, lineHeight: 25, fontWeight: "900" },
-  confirmationMeta: { color: STUDIO.muted, fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  confirmationMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500" },
   confirmationGuarantee: { color: STUDIO.text, fontSize: 11, lineHeight: 16, fontWeight: "800" },
   confirmationActions: { width: "100%", gap: 8, marginTop: 4 },
   pressed: { opacity: 0.76 },

@@ -56,7 +56,7 @@ export default function MultiPersonFaceRoute() {
           >
             <Text style={styles.experienceTitle}>Create one group photo</Text>
             <Text style={styles.experienceText}>
-              Keep everyone together in one photo, identify each speaker once, then create the conversation. Group photos support 2+ people; video conversation currently supports 2.
+              One shared photo. Supports 2+ people; video conversation supports 2.
             </Text>
           </Pressable>
           <Pressable
@@ -71,7 +71,7 @@ export default function MultiPersonFaceRoute() {
           >
             <Text style={styles.experienceTitle}>Add people one by one</Text>
             <Text style={styles.experienceText}>
-              Create or reuse each person’s Face separately, approve the cast, then create Audio and Video.
+              Create or reuse each Face, then approve the cast.
             </Text>
           </Pressable>
         </View>
@@ -87,7 +87,7 @@ export default function MultiPersonFaceRoute() {
 
 const styles = StyleSheet.create({
   experienceWrap: {
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingTop: 6,
     paddingBottom: 8,
     backgroundColor: STUDIO.bg,
@@ -105,7 +105,8 @@ const styles = StyleSheet.create({
   },
   experienceCard: {
     flex: 1,
-    minHeight: 92,
+    minWidth: 0,
+    minHeight: 86,
     borderRadius: 13,
     borderWidth: 1,
     borderColor: STUDIO.border,
@@ -118,14 +119,14 @@ const styles = StyleSheet.create({
   },
   experienceTitle: {
     color: STUDIO.text,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: "900",
   },
   experienceText: {
     color: STUDIO.muted,
-    fontSize: 9.5,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 17,
     fontWeight: "600",
     marginTop: 5,
   },

@@ -435,7 +435,7 @@ export default function MultiPersonFaceDirectorScreen({
                   <Text style={styles.helper}>Confirm each speaker’s gender and review every translated line. No dialogue is approved automatically.</Text>
                   {speakers.map(s=><View key={s} style={styles.sceneRow}>
                     <Text style={styles.label}>{s}</Text>
-                    <View style={{flexDirection:"row",gap:8}}>{(["female","male"] as const).map(g=><Pressable key={g} accessibilityRole="button" accessibilityState={{selected:genders[s]===g}} disabled={Boolean(batchKey)||translationBusy} style={[styles.secondaryButton,{flex:1},genders[s]===g&&{borderColor:STUDIO.accent,backgroundColor:STUDIO.accentFill}]} onPress={()=>setGenders(previous=>({...previous,[s]:g}))}><Text style={styles.secondaryText}>{g}</Text></Pressable>)}</View>
+                    <View style={{flexDirection:"row",gap:8}}>{(["female","male"] as const).map(g=><Pressable key={g} accessibilityRole="button" accessibilityState={{selected:genders[s]===g}} disabled={Boolean(batchKey)||translationBusy} style={[styles.secondaryButton,{flex:1},genders[s]===g&&{borderColor:STUDIO.accent,backgroundColor:STUDIO.accentFill}]} onPress={()=>setGenders(previous=>({...previous,[s]:g}))}><Text style={styles.secondaryText}>{g === "female" ? "Female" : "Male"}</Text></Pressable>)}</View>
                   </View>)}
                   {!batchKey?<Pressable style={[styles.primaryButton,(!gendersConfirmed||translationBusy)&&styles.disabled]} disabled={!gendersConfirmed||translationBusy} onPress={()=>void prepareTranslation()}><Text style={styles.primaryText}>Translate conversation</Text></Pressable>:<Pressable style={styles.secondaryButton} disabled={translationBusy} onPress={()=>void refreshBatch(batchKey).catch(e=>setTranslationError(errorMessage(e)))}><Text style={styles.secondaryText}>Check translation status</Text></Pressable>}
                   {translationBusy||Boolean(batchKey&&!translationTerminal(batch))?<ActivityIndicator color={STUDIO.accent}/>:null}
@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
     borderColor: STUDIO.border,
     marginBottom: 10,
   },
-  label: { color: STUDIO.text, fontSize: 12, fontWeight: "900", marginBottom: 7 },
+  label: { color: STUDIO.text, fontSize: 14, fontWeight: "700", marginBottom: 8 },
   input: {
     minHeight: 144,
     borderRadius: 12,
@@ -586,9 +586,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   primaryButton: {
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 11,
-    backgroundColor: "rgba(248,184,72,0.18)",
+    backgroundColor: STUDIO.accent,
     borderWidth: 1,
     borderColor: STUDIO.accentBorder,
     alignItems: "center",
@@ -596,9 +596,9 @@ const styles = StyleSheet.create({
     marginTop: 10,
     paddingHorizontal: 12,
   },
-  primaryText: { color: STUDIO.accentText, fontWeight: "900", fontSize: 11 },
+  primaryText: { color: "#101010", fontWeight: "700", fontSize: 14, textAlign: "center" },
   secondaryButton: {
-    minHeight: 38,
+    minHeight: 48,
     borderRadius: 11,
     borderWidth: 1,
     borderColor: STUDIO.border,
@@ -608,7 +608,7 @@ const styles = StyleSheet.create({
     marginTop: 8,
     paddingHorizontal: 12,
   },
-  secondaryText: { color: STUDIO.text, fontWeight: "800", fontSize: 11 },
+  secondaryText: { color: STUDIO.text, fontWeight: "700", fontSize: 14, textAlign: "center" },
   disabled: { opacity: 0.42 },
   pressed: { opacity: 0.76, transform: [{ scale: 0.99 }] },
   statusCard: {
@@ -632,7 +632,7 @@ const styles = StyleSheet.create({
   statusValue: { color: STUDIO.text, fontSize: 14, fontWeight: "900", marginTop: 2 },
   planTitle: { color: STUDIO.text, fontSize: 17, lineHeight: 22, fontWeight: "900" },
   planSummary: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, marginTop: 5 },
-  sectionTitle: { color: STUDIO.text, fontSize: 13, fontWeight: "900", marginTop: 14, marginBottom: 7 },
+  sectionTitle: { color: STUDIO.text, fontSize: 17, fontWeight: "700", marginTop: 16, marginBottom: 9 },
   participantRow: {
     flexDirection: "row",
     marginBottom: 9,
@@ -656,12 +656,12 @@ const styles = StyleSheet.create({
   participantDetail: { color: STUDIO.muted, fontSize: 10, lineHeight: 15, marginTop: 4 },
   sceneRow: {
     backgroundColor: STUDIO.surfaceSoft,
-    borderRadius: 11,
-    padding: 9,
-    marginBottom: 7,
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
   },
   sceneTitle: { color: STUDIO.text, fontSize: 11, fontWeight: "800" },
-  sceneText: { color: STUDIO.muted, fontSize: 10, lineHeight: 15, marginTop: 3 },
+  sceneText: { color: STUDIO.text, fontSize: 14, lineHeight: 21, marginTop: 5 },
   critiqueBox: {
     borderRadius: 11,
     backgroundColor: STUDIO.accentFill,

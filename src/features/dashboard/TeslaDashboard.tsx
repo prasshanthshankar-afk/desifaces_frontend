@@ -962,7 +962,19 @@ function buildRunwayDisplay(data: any, snapshot: any) {
   };
 }
 
-function DashboardConversationShortcut(){return <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{borderWidth:1,borderColor:DF.border,borderRadius:14,padding:14,marginVertical:8}}><Text style={{color:DF.text,fontSize:15,fontWeight:"800"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:12,marginTop:4}}>Create group-photo and multi-person conversations</Text></Pressable>;}
+function DashboardConversationShortcut({ onCreator }: { onCreator: () => void }) {
+  return <View style={{gap:10, marginBottom:16}}>
+    <Text style={{color:DF.textStrong,fontSize:22,fontWeight:"700"}}>Create something</Text>
+    <Pressable accessibilityRole="button" onPress={onCreator} style={{backgroundColor:"#D4AF60",borderRadius:16,padding:16,flexDirection:"row",alignItems:"center",gap:12,minHeight:72}}>
+      <Ionicons name="sparkles-outline" color="#101010" size={26} />
+      <View style={{flex:1,minWidth:0}}><Text style={{color:"#101010",fontSize:17,fontWeight:"700"}}>Creator Studio</Text><Text style={{color:"#292114",fontSize:13,marginTop:3}}>Create images, audio and video</Text></View><Ionicons name="chevron-forward" size={20} color="#101010" />
+    </Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{backgroundColor:"#191919",borderWidth:1,borderColor:DF.border,borderRadius:16,padding:16,flexDirection:"row",alignItems:"center",gap:12,minHeight:72}}>
+      <Ionicons name="people-outline" color={DF.gold} size={26} />
+      <View style={{flex:1,minWidth:0}}><Text style={{color:DF.text,fontSize:17,fontWeight:"700"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:13,marginTop:3}}>Create group-photo and multi-person conversations</Text></View><Ionicons name="chevron-forward" size={20} color={DF.gold} />
+    </Pressable>
+  </View>;
+}
 function buildLibrarySummary(library: DashboardLibraryResponse | null | undefined) {
   const items = Array.isArray(library?.items) ? library?.items ?? [] : [];
   const faces = items.filter((item) => item?.studio === "face" && savedWorkCategory(item)!=="group-photos");
@@ -1315,15 +1327,17 @@ export default function TeslaDashboard({
           </View>
         ) : null}
 
+        <DashboardConversationShortcut onCreator={goFace} />
+
         <View style={styles.cockpitCard}>
           <View pointerEvents="none" style={styles.cockpitGridOverlay} />
           <View style={styles.cockpitTopRow}>
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={styles.kickerRow}>
                 <View style={styles.liveDot} />
-                <Text style={styles.kickerText}>DESIFACES CONTROL / LIVE</Text>
+                <Text style={styles.kickerText}>WORKSPACE</Text>
               </View>
-              <Text style={styles.cockpitTitle}>Creative cockpit</Text>
+              <Text style={styles.cockpitTitle}>Workspace overview</Text>
               <Text style={styles.cockpitSubtitle} numberOfLines={2}>
                 {dashboardVm.creditDetailLabel || dashboardVm.runwayTopLine || "Create, monitor, and reuse your digital assets."}
               </Text>
@@ -1375,10 +1389,7 @@ export default function TeslaDashboard({
           </View>
 
           <View style={styles.cockpitActionRow}>
-            <Pressable onPress={goFace} style={styles.primaryNeoButton}>
-              <Ionicons name="sparkles-outline" size={15} color={DF.bg} />
-              <Text style={styles.primaryNeoButtonText}>Creator Studio</Text>
-            </Pressable>
+
             <Pressable onPress={goLibrary} style={styles.secondaryNeoButton}>
               <Ionicons name="folder-open-outline" size={15} color={DF.cyan} />
               <Text style={styles.secondaryNeoButtonText}>Saved work</Text>
@@ -1468,7 +1479,7 @@ export default function TeslaDashboard({
           </View>
         </View>
 
-        <DashboardConversationShortcut/>
+
         <SpendingSummaryCard token={token} />
 
         <View style={styles.vaultCard}>
@@ -1745,7 +1756,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     borderWidth: 1,
     borderColor: DF.border,
-    backgroundColor: "rgba(5,16,28,0.92)",
+    backgroundColor: "#191919",
     paddingHorizontal: 16,
     paddingVertical: 16,
     gap: 14,
@@ -1759,7 +1770,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.03)",
-    backgroundColor: "rgba(52,213,255,0.035)",
+    backgroundColor: "transparent",
   },
   cockpitTopRow: {
     flexDirection: "row",

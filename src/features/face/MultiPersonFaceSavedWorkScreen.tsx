@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -13,17 +13,12 @@ import {
 import { useAuth } from "../../core/auth/AuthContext";
 import { DASH_BASE } from "../../core/config/env";
 import {
-  CompactButton,
   STUDIO,
-  StatusPill,
-  Surface,
-  useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
 import { userFacingStudioError } from "../../core/studio/productionExperience";
 import MultiPersonFaceCohortDenseScreen from "./MultiPersonFaceCohortDenseScreen";
 import {
   ensureStoryStudioWorkflow,
-  faceStages,
   getStoryWorkspace,
   reuseSavedFace,
   type StoryWorkspaceView,
@@ -101,7 +96,6 @@ function imageUrl(item: SavedFaceItem) {
 }
 
 export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: Props) {
-  const viewport = useStudioViewport();
   const { token } = useAuth();
   const [workspace, setWorkspace] = useState<StoryWorkspaceView | null>(null);
   const [workflow, setWorkflow] = useState<StudioWorkflowView | null>(null);
@@ -127,11 +121,6 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: 
   }, [storyId,workflowId]);
 
   useEffect(() => { void loadContext(); }, [loadContext]);
-
-  const stageByParticipant = useMemo(
-    () => new Map(faceStages(workflow).map((stage) => [clean(stage.participant_id), stage])),
-    [workflow]
-  );
 
   const loadSavedFaces = useCallback(async () => {
     if (!token || libraryLoading) return;
@@ -192,40 +181,7 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: 
 
   return (
     <View style={styles.safe}>
-      {workflow?.current_stage === "face" && (workspace?.participants?.length ?? 0) > 0 ? (
-        <View style={[styles.reuseWrap, { maxWidth: viewport.contentMaxWidth, paddingHorizontal: viewport.horizontalPadding }]}>
-          <Surface style={styles.reuseBar} accent>
-            <View style={styles.reuseIntro}>
-              <Text style={styles.reuseTitle}>Saved Work</Text>
-              <Text style={styles.reuseMeta}>
-                Reuse a Face you already own. It is immediate, keeps identity continuity and adds no new Face-generation charge.
-              </Text>
-            </View>
-            <View style={styles.participantActions}>
-              {(workspace?.participants ?? []).map((participant) => {
-                const stage = stageByParticipant.get(participant.participant_id);
-                const locked = stage?.state === "approved";
-                const generating = stage?.state === "generating";
-                return (
-                  <View key={participant.participant_id} style={styles.participantAction}>
-                    <Text style={styles.participantName} numberOfLines={2}>
-                      {participant.display_name || "Character"}
-                    </Text>
-                    {locked ? (
-                      <StatusPill value="Locked" tone="success" />
-                    ) : generating ? (
-                      <StatusPill value="Creating" tone="accent" />
-                    ) : (
-                      <CompactButton label="Use saved Face" onPress={() => openSavedFaces(participant.participant_id)} />
-                    )}
-                  </View>
-                );
-              })}
-            </View>
-          </Surface>
-          {message ? <Text style={styles.messageText}>{message}</Text> : null}
-        </View>
-      ) : null}
+      {message && !pickerParticipantId ? <Text style={styles.messageText}>{message}</Text> : null}
 
       <View style={styles.studioBody}>
         <MultiPersonFaceCohortDenseScreen
@@ -246,11 +202,12 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: 
                 </Text>
                 <Text style={styles.modalMeta}>Choose an identity to lock into this character. No new Face generation or charge.</Text>
               </View>
-              <Pressable onPress={() => setPickerParticipantId(null)} hitSlop={8}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close saved Faces" onPress={() => setPickerParticipantId(null)} style={styles.closeButton}>
                 <Text style={styles.modalClose}>×</Text>
               </Pressable>
             </View>
 
+            {message ? <Text style={styles.messageText}>{message}</Text> : null}
             {libraryLoading ? (
               <View style={styles.loadingBox}>
                 <ActivityIndicator color={STUDIO.accent} />
@@ -296,21 +253,14 @@ export default function MultiPersonFaceSavedWorkScreen({ storyId, workflowId }: 
 
 const styles = StyleSheet.create({
   safe: { flex: 1, minHeight: 0, backgroundColor: STUDIO.bg },
-  reuseWrap: { width: "100%", alignSelf: "center", paddingTop: 8 },
-  reuseBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 10 },
-  reuseIntro: { flex: 1, minWidth: 170 },
-  reuseTitle: { color: STUDIO.text, fontSize: 13, lineHeight: 18, fontWeight: "900" },
-  reuseMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
-  participantActions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 8 },
-  participantAction: { minWidth: 118, gap: 5, alignItems: "stretch" },
-  participantName: { maxWidth: 180, color: STUDIO.accentText, fontSize: 12, lineHeight: 16, fontWeight: "900" },
   messageText: { color: "#FFC0C6", fontSize: 11, lineHeight: 16, fontWeight: "700", paddingHorizontal: 4, paddingTop: 4 },
   studioBody: { flex: 1, minHeight: 0 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.76)", justifyContent: "center", padding: 16 },
-  modalCard: { width: "100%", maxWidth: 620, maxHeight: "84%", alignSelf: "center", borderRadius: 18, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.raised, padding: 12 },
+  modalCard: { width: "100%", maxWidth: 620, maxHeight: "84%", alignSelf: "center", borderRadius: 18, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.raised, padding: 16 },
   modalHeader: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 10 },
   modalTitle: { color: STUDIO.text, fontSize: 15, fontWeight: "900" },
   modalMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 3 },
+  closeButton: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
   modalClose: { color: STUDIO.muted, fontSize: 24, lineHeight: 28 },
   loadingBox: { minHeight: 180, alignItems: "center", justifyContent: "center", gap: 8 },
   loadingText: { color: STUDIO.muted, fontSize: 12, lineHeight: 16, fontWeight: "700" },

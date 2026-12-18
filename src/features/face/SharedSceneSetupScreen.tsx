@@ -16,6 +16,7 @@ import {
 import { extractPricingConfirmation } from "../../core/pricing/pricePreview";
 import {
   STUDIO,
+  StoryWorkflowProgress,
   useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
 import {
@@ -528,6 +529,7 @@ export default function SharedSceneSetupScreen({ storyId, workflowId, groupPhoto
     >
       <Text style={styles.eyebrow}>GROUP PHOTO CONVERSATION</Text>
       <Text style={styles.title}>Prepare one shared photo</Text>
+      <StoryWorkflowProgress active="face" canonicalStage="face" />
       <Text style={styles.muted}>
         Complete only the current phase. desifaces will not unlock Audio or Video until the people and group photo are explicitly approved.
       </Text>
@@ -803,8 +805,8 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: STUDIO.muted,
-    fontSize: 10.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 5,
   },
   section: {
@@ -817,9 +819,9 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: STUDIO.text,
-    fontSize: 14,
-    fontWeight: "900",
-    marginBottom: 5,
+    fontSize: 17,
+    fontWeight: "700",
+    marginBottom: 7,
   },
   card: {
     borderRadius: 13,
@@ -842,7 +844,7 @@ const styles = StyleSheet.create({
     marginBottom: 5,
   },
   input: {
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: STUDIO.border,
@@ -854,21 +856,21 @@ const styles = StyleSheet.create({
     marginTop: 7,
   },
   multiline: { minHeight: 104, textAlignVertical: "top" },
-  row: { flexDirection: "row", gap: 8, alignItems: "center" },
-  flex: { flex: 1 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" },
+  flex: { flexGrow: 1, flexBasis: 128, minWidth: 0 },
   primaryButton: {
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: 11,
     borderWidth: 1,
     borderColor: STUDIO.accentBorder,
-    backgroundColor: STUDIO.accentFill,
+    backgroundColor: STUDIO.accent,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 12,
     marginTop: 10,
   },
   secondaryButton: {
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 11,
     borderWidth: 1,
     borderColor: STUDIO.border,
@@ -878,10 +880,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     marginTop: 8,
   },
-  primaryText: { color: STUDIO.accentText, fontSize: 11, fontWeight: "900" },
-  buttonText: { color: STUDIO.text, fontSize: 11, fontWeight: "900" },
+  primaryText: { color: "#101010", fontSize: 14, fontWeight: "700", textAlign: "center" },
+  buttonText: { color: STUDIO.text, fontSize: 14, fontWeight: "700", textAlign: "center" },
   disabled: { opacity: 0.38 },
   pill: {
+    minHeight: 44, justifyContent: "center",
     borderRadius: 999,
     borderWidth: 1,
     borderColor: STUDIO.border,
@@ -894,7 +897,7 @@ const styles = StyleSheet.create({
     backgroundColor: STUDIO.accentFill,
   },
   pillMapped: { borderColor: "rgba(67,209,123,0.35)" },
-  pillText: { color: STUDIO.text, fontSize: 10, fontWeight: "800" },
+  pillText: { color: STUDIO.text, fontSize: 13, fontWeight: "600" },
   speakerPills: { flexDirection: "row", flexWrap: "wrap", gap: 7, marginTop: 9 },
   notice: {
     borderRadius: 12,

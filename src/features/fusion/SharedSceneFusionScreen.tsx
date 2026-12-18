@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 
-import { STUDIO } from "../../core/studio/DenseStudioUI";
+import { router } from "expo-router";
+import DFHeader from "../../core/ui/DFHeader";
+import { STUDIO, StoryWorkflowProgress } from "../../core/studio/DenseStudioUI";
 import { ensureStoryStudioWorkflow } from "../../core/studio/multiPersonWorkflow";
 import MultiPersonFusionDenseScreen from "./MultiPersonFusionDenseScreen";
 import {
@@ -84,6 +87,8 @@ export default function SharedSceneFusionScreen({ storyId, workflowId }: { story
   if (state.video?.supported === false || state.people.speaker_count !== 2) {
     return (
       <View style={styles.root}>
+        <DFHeader subtitle="Conversation Studio" onMenuPress={() => router.back()} />
+        <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           <Text style={styles.eyebrow}>GROUP PHOTO CONVERSATION</Text>
           <Text style={styles.title}>Group photo saved</Text>
@@ -96,6 +101,7 @@ export default function SharedSceneFusionScreen({ storyId, workflowId }: { story
             </Text>
           </View>
         </View>
+        </ScrollView>
       </View>
     );
   }
@@ -111,6 +117,9 @@ export default function SharedSceneFusionScreen({ storyId, workflowId }: { story
 
   return (
     <View style={styles.root}>
+      <DFHeader subtitle="Conversation Studio" onMenuPress={() => router.back()} />
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <StoryWorkflowProgress active="fusion" canonicalStage="fusion" />
       <View style={styles.card}>
         <Text style={styles.eyebrow}>GROUP PHOTO CONVERSATION</Text>
         <Text style={styles.title}>Choose conversation motion</Text>
@@ -132,12 +141,13 @@ export default function SharedSceneFusionScreen({ storyId, workflowId }: { story
           style={[styles.button, busy && styles.disabled]}
         >
           {busy ? (
-            <ActivityIndicator color={STUDIO.accentText} />
+            <ActivityIndicator color="#101010" />
           ) : (
             <Text style={styles.buttonText}>Save video direction & check price</Text>
           )}
         </Pressable>
       </View>
+      </ScrollView>
     </View>
   );
 }
@@ -146,8 +156,8 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: STUDIO.bg,
-    padding: 14,
   },
+  content: { padding: 16, paddingBottom: 28, gap: 12 },
   center: {
     flex: 1,
     backgroundColor: STUDIO.bg,
@@ -178,8 +188,8 @@ const styles = StyleSheet.create({
   },
   muted: {
     color: STUDIO.muted,
-    fontSize: 11,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 5,
   },
   choice: {
@@ -201,8 +211,8 @@ const styles = StyleSheet.create({
   },
   choiceText: {
     color: STUDIO.muted,
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 3,
   },
   notice: {
@@ -215,31 +225,32 @@ const styles = StyleSheet.create({
   },
   noticeText: {
     color: STUDIO.muted,
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 19,
     fontWeight: "700",
   },
   error: {
     color: "#FFC0C6",
-    fontSize: 10,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 19,
     marginTop: 9,
   },
   button: {
-    minHeight: 42,
+    minHeight: 48,
     borderRadius: 11,
     borderWidth: 1,
     borderColor: STUDIO.accentBorder,
-    backgroundColor: STUDIO.accentFill,
+    backgroundColor: STUDIO.accent,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 12,
     paddingHorizontal: 12,
   },
   buttonText: {
-    color: STUDIO.accentText,
-    fontSize: 11,
-    fontWeight: "900",
+    color: "#101010",
+    fontSize: 14,
+    fontWeight: "700",
+    textAlign: "center",
   },
   disabled: { opacity: 0.4 },
 });

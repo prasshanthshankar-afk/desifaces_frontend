@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 type AssistantContextOverride = {
   screen?: string;
@@ -11,13 +11,26 @@ type AssistantContextOverride = {
 type AssistantContextValue = {
   override: AssistantContextOverride | null;
   setOverride: (value: AssistantContextOverride | null) => void;
+  open: boolean;
+  openAssistant: () => void;
+  closeAssistant: () => void;
+  launcherCount: number;
+  registerLauncher: () => () => void;
 };
 
 const Context = createContext<AssistantContextValue | null>(null);
 
 export function AssistantContextProvider({ children }: { children: React.ReactNode }) {
   const [override, setOverride] = useState<AssistantContextOverride | null>(null);
-  const value = useMemo(() => ({ override, setOverride }), [override]);
+  const [open, setOpen] = useState(false);
+  const [launcherCount, setLauncherCount] = useState(0);
+  const openAssistant = useCallback(() => setOpen(true), []);
+  const closeAssistant = useCallback(() => setOpen(false), []);
+  const registerLauncher = useCallback(() => {
+    setLauncherCount(count => count + 1);
+    return () => setLauncherCount(count => Math.max(0, count - 1));
+  }, []);
+  const value = useMemo(() => ({ override, setOverride, open, openAssistant, closeAssistant, launcherCount, registerLauncher }), [override, open, openAssistant, closeAssistant, launcherCount, registerLauncher]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

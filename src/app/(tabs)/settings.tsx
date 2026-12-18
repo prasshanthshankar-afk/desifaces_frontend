@@ -4,6 +4,7 @@ import { router } from "expo-router";
 
 import DFHeader from "../../core/ui/DFHeader";
 import { DF } from "../../core/theme/colors";
+import { DF_IS_DEV } from "../../core/config/env";
 import { useAuth } from "../../core/auth/AuthContext";
 import { useAccountPricingSnapshot } from "../../core/pricing/useAccountPricingSnapshot";
 
@@ -17,11 +18,11 @@ function GlassCard({
   return (
     <View
       style={{
-        borderRadius: 20,
+        borderRadius: 16,
         borderWidth: 1,
         borderColor: accent,
-        backgroundColor: "rgba(255,255,255,0.05)",
-        padding: 14,
+        backgroundColor: "#191919",
+        padding: 16,
       }}
     >
       {children}
@@ -41,15 +42,13 @@ function Row({
   return (
     <View
       style={{
-        borderRadius: 16,
-        padding: 12,
-        backgroundColor: "rgba(255,255,255,0.04)",
-        borderWidth: 1,
-        borderColor: "rgba(255,255,255,0.08)",
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: DF.hairline,
       }}
     >
-      <Text style={{ color: DF.muted, fontSize: 11, fontWeight: "800" }}>{label}</Text>
-      <Text style={{ color: DF.text, fontSize: 16, fontWeight: "900", marginTop: 6 }}>{value}</Text>
+      <Text style={{ color: DF.textSoft, fontSize: 13, fontWeight: "600" }}>{label}</Text>
+      <Text style={{ color: DF.text, fontSize: 16, fontWeight: "700", marginTop: 6 }}>{value}</Text>
       {!!helper && (
         <Text style={{ color: DF.muted, fontSize: 12, fontWeight: "700", lineHeight: 18, marginTop: 6 }}>
           {helper}
@@ -72,7 +71,9 @@ function ActionButton({
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
       style={{
+        minHeight: 48,
         borderRadius: 16,
         paddingVertical: 13,
         paddingHorizontal: 14,
@@ -80,10 +81,10 @@ function ActionButton({
         justifyContent: "center",
         borderWidth: 1,
         borderColor: isPrimary ? "rgba(248,184,72,0.38)" : "rgba(255,255,255,0.10)",
-        backgroundColor: isPrimary ? "rgba(232,152,56,0.18)" : "rgba(255,255,255,0.05)",
+        backgroundColor: isPrimary ? "#D4AF60" : DF.surface,
       }}
     >
-      <Text style={{ color: DF.text, fontWeight: "900", fontSize: 13 }}>{label}</Text>
+      <Text style={{ color: isPrimary ? "#101010" : DF.text, fontWeight: "700", fontSize: 14 }}>{label}</Text>
     </Pressable>
   );
 }
@@ -169,12 +170,12 @@ const entitlementSource =
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ padding: 14, paddingBottom: 36, gap: 12 }}
+        contentContainerStyle={{ padding: 16, paddingBottom: 36, gap: 12 }}
       >
         <GlassCard accent="rgba(248,184,72,0.28)">
           <Text style={{ color: DF.text, fontWeight: "900", fontSize: 18 }}>App settings</Text>
           <Text style={{ color: DF.muted, fontWeight: "700", fontSize: 12, lineHeight: 18, marginTop: 8 }}>
-            This is now a useful control hub instead of a placeholder screen. Use it to review account status, plan access, app environment, and quick actions.
+            Manage your account and plan.
           </Text>
         </GlassCard>
 
@@ -184,17 +185,17 @@ const entitlementSource =
             <Row
               label="Sign-in status"
               value={signedInLabel}
-              helper="Authentication state from the shared app session."
+              helper="Current session"
             />
             <Row
               label="Current plan"
               value={planLabel}
-              helper="Sourced from the shared account pricing snapshot."
+
             />
             <Row
               label="Credits"
               value={creditsSummary}
-              helper="Available, used, and reserved values stay aligned with Dashboard, Face, Voice, Video, and Plans & Usage."
+
             />
           </View>
         </GlassCard>
@@ -210,7 +211,7 @@ const entitlementSource =
             <Row
               label="Entitlement source"
               value={entitlementSource}
-              helper="Useful when validating Talking Video and Cinematic Video Direction visibility."
+
             />
           </View>
         </GlassCard>
@@ -220,7 +221,7 @@ const entitlementSource =
           <View style={{ gap: 10, marginTop: 12 }}>
             <Row
               label="Environment"
-              value="Production"
+              value={DF_IS_DEV ? "Development" : "Production"}
               helper="Use this to quickly confirm which environment the mobile app is pointed at."
             />
             <Row

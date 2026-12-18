@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo } from "react";
-import { View, Text, StyleSheet, Platform, Pressable } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { View, Text, StyleSheet, Pressable, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import PikuLauncher from "../../features/assistant/PikuLauncher";
+import { stackNativeHeader } from "../studio/nativeLayout";
 
 import { NotificationBell } from "../../components/notifications/NotificationBell";
-import { DF, Gradients } from "../theme/colors";
+import { DF } from "../theme/colors";
 import { useResolvedPricingDisplay } from "../pricing/resolvePricingDisplay";
 import { useAuth } from "../auth/AuthContext";
 
@@ -236,6 +238,8 @@ export default function DFHeader({
   scheduledChangeCompactLabel?: string | null;
 }) {
   const auth = useAuth() as any;
+  const { width, fontScale } = useWindowDimensions();
+  const [detailsVisible, setDetailsVisible] = useState(false);
   const isAuthReady = Boolean(auth?.isReady);
   const isAuthed = Boolean(auth?.isAuthed && auth?.token);
   const shouldShowNotificationBell = isAuthReady && isAuthed;
@@ -467,503 +471,107 @@ export default function DFHeader({
     headerTopLabel || headerBottomLabel || batteryMetrics || postpaidMetrics
   );
 
+  const compactBalance = effectiveDisplayKind === "credits"
+    ? (hasResolvedCredits || hasExplicitCredits ? Math.round(effectiveAvailableCredits).toLocaleString() : "—")
+    : "Billing";
+  const stacked = stackNativeHeader(width, fontScale, compactBalance);
+
   return (
     <SafeAreaView edges={["top"]} style={styles.safe}>
-      <LinearGradient colors={Gradients.header} style={styles.glow} />
-
-      <View style={styles.wrap}>
+      <View style={[styles.wrap, stacked && styles.stacked]}>
         <View style={styles.left}>
-          {!!onMenuPress && (
-            <Pressable style={styles.menuBtn} onPress={onMenuPress}>
-              <View style={styles.menuBar} />
-              <View style={styles.menuBar} />
-              <View style={styles.menuBarShort} />
+          {onMenuPress ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Open menu" style={styles.menuBtn} onPress={onMenuPress}>
+              <Ionicons name="menu-outline" size={23} color={DF.text} />
             </Pressable>
-          )}
-
-          <View style={styles.logoWrap}>
-            <Image
-              source={require("../../../assets/brand/desifaces-logo.png")}
-              style={styles.logo}
-              contentFit="contain"
-            />
-          </View>
-
+          ) : null}
+          <Image source={require("../../../assets/brand/desifaces-logo.png")} style={styles.logo} contentFit="contain" />
           <View style={styles.textBlock}>
-            <View style={styles.wordmarkRow}>
-              <Text
-                style={styles.wordmarkText}
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.78}
-                ellipsizeMode="clip"
-              >
-                <Text style={styles.wordmarkMain}>desifaces</Text>
-                <Text style={styles.wordmarkDot}>.</Text>
-                <Text style={styles.wordmarkAi}>ai</Text>
-              </Text>
-            </View>
-
-            {!!subtitle && (
-              <Text numberOfLines={2} style={styles.subtitle}>
-                {subtitle}
-              </Text>
-            )}
+            <Text style={styles.wordmarkText}>
+              <Text style={styles.wordmarkMain}>desifaces</Text>
+              <Text style={styles.wordmarkAi}>.ai</Text>
+            </Text>
+            {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
           </View>
         </View>
-
-        <View style={styles.rightWrap}>
-          <View style={styles.topRightRow}>
-            {batteryMetrics ? (
-              <Pressable
-                style={styles.topIconAction}
-                onPress={onPressMeta}
-                disabled={!onPressMeta}
-                hitSlop={8}
-              >
-                <View style={styles.batteryWrapCompact}>
-                  <View style={styles.batteryBodyCompact}>
-                    <View
-                      style={[
-                        styles.batteryFill,
-                        {
-                          width: `${batteryMetrics.availablePct * 100}%`,
-                          backgroundColor: batteryMetrics.chargeColor,
-                        },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.batteryCapCompact} />
-                </View>
-              </Pressable>
-            ) : postpaidMetrics ? (
-              <Pressable
-                style={styles.topIconAction}
-                onPress={onPressMeta}
-                disabled={!onPressMeta}
-                hitSlop={8}
-              >
-                <View style={styles.batteryWrapCompact}>
-                  <View style={styles.batteryBodyCompact}>
-                    <View
-                      style={[
-                        styles.postpaidUsedFill,
-                        { width: `${postpaidMetrics.usedPct * 100}%` },
-                      ]}
-                    />
-                    {postpaidMetrics.reservedPct > 0 ? (
-                      <View
-                        style={[
-                          styles.postpaidReservedFill,
-                          {
-                            left: `${postpaidMetrics.reservedOffsetPct * 100}%`,
-                            width: `${postpaidMetrics.reservedPct * 100}%`,
-                          },
-                        ]}
-                      />
-                    ) : null}
-                  </View>
-                  <View style={[styles.batteryCapCompact, styles.postpaidCap]} />
-                </View>
-              </Pressable>
-            ) : null}
-
-            {shouldShowNotificationBell ? (
-              <View style={styles.topIconAction}>
-                <NotificationBell />
-              </View>
-            ) : null}
-          </View>
-
+        <View style={[styles.actions, stacked && styles.stackedActions]}>
           {showMetaBlock ? (
-            <Pressable style={styles.rightTextBlock} onPress={onPressMeta} disabled={!onPressMeta}>
-              {!!headerTopLabel && (
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.76}
-                  ellipsizeMode="clip"
-                  style={styles.rightTop}
-                >
-                  {headerTopLabel}
-                </Text>
-              )}
-
-              {!!headerBottomLabel ? (
-                <Text
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  minimumFontScale={0.74}
-                  ellipsizeMode="clip"
-                  style={styles.rightBottom}
-                >
-                  {headerBottomLabel}
-                </Text>
-              ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={effectiveDisplayKind === "credits" ? `${compactBalance} available credits. Account and billing details` : "Billing details"}
+              accessibilityState={{ expanded: detailsVisible }}
+              onPress={() => setDetailsVisible(current => !current)}
+              style={styles.balanceButton}
+            >
+              <Ionicons name={effectiveDisplayKind === "credits" ? "wallet-outline" : "card-outline"} color={DF.brandStrong} size={15} />
+              <Text style={styles.balanceText}>{compactBalance}</Text>
+              <Ionicons name={detailsVisible ? "chevron-up" : "chevron-down"} size={12} color={DF.brandStrong} />
             </Pressable>
-          ) : !!rightPill ? (
-            <View style={styles.fallbackWrap}>
-              <View
-                style={[
-                  styles.fallbackDot,
-                  { backgroundColor: fallbackStatusColor },
-                ]}
-              />
-              <Text numberOfLines={1} style={styles.fallbackText}>
-                {rightPill}
-              </Text>
+          ) : rightPill ? (
+            <View style={styles.status}>
+              <View style={[styles.statusDot, { backgroundColor: fallbackStatusColor }]} />
+              <Text style={styles.subtitle}>{rightPill}</Text>
             </View>
           ) : null}
+          {shouldShowNotificationBell ? <NotificationBell /> : null}
+          {shouldShowNotificationBell ? <PikuLauncher /> : null}
         </View>
       </View>
-
+      {detailsVisible && showMetaBlock ? (
+        <View style={styles.details}>
+          {headerTopLabel ? <Text style={styles.detailsTitle}>{headerTopLabel}</Text> : null}
+          {headerBottomLabel ? <Text style={styles.detailsText}>{headerBottomLabel}</Text> : null}
+          {effectiveDisplayKind === "credits" && compactCreditHeaderLabel && compactCreditHeaderLabel !== headerBottomLabel ? <Text style={styles.detailsText}>{compactCreditHeaderLabel}</Text> : null}
+          {postpaidMetrics?.valueLabel && postpaidMetrics.valueLabel !== headerBottomLabel ? <Text style={styles.detailsText}>{postpaidMetrics.valueLabel}</Text> : null}
+          {postpaidMetrics?.caption && postpaidMetrics.caption !== headerBottomLabel ? <Text style={styles.detailsText}>{postpaidMetrics.caption}</Text> : null}
+          {scheduledChangeLabel && defaultPlanAndUser ? <Text style={styles.detailsText}>{defaultPlanAndUser}</Text> : null}
+          {batteryMetrics ? (
+            <View accessibilityLabel="Available credit level" style={styles.creditTrack}>
+              <View style={[styles.creditFill, {width: `${batteryMetrics.availablePct * 100}%`, backgroundColor: batteryMetrics.chargeColor}]} />
+            </View>
+          ) : null}
+          {postpaidMetrics ? (
+            <View accessibilityLabel="Postpaid usage and reservations" style={styles.creditTrack}>
+              <View style={[styles.creditFill, {width: `${postpaidMetrics.usedPct * 100}%`, backgroundColor: DF.brand}]} />
+              {postpaidMetrics.reservedPct > 0 ? <View style={[styles.creditFill, {left: `${postpaidMetrics.reservedOffsetPct * 100}%`, width: `${postpaidMetrics.reservedPct * 100}%`, backgroundColor: DF.cyan}]} /> : null}
+            </View>
+          ) : null}
+          {onPressMeta ? (
+            <Pressable accessibilityRole="button" style={styles.manageButton} onPress={() => {setDetailsVisible(false); onPressMeta();}}>
+              <Text style={styles.manageText}>Manage plan & billing</Text><Ionicons name="chevron-forward" size={17} color={DF.brandStrong} />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
       <View style={styles.divider} />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    backgroundColor: DF.bg ?? DF.night,
-  },
-
-  glow: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 84,
-    opacity: 0.34,
-  },
-
-  wrap: {
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 6,
-    minHeight: 54,
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 6,
-  },
-
-  left: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    flex: 1,
-    minWidth: 0,
-    paddingRight: 2,
-  },
-
-  rightWrap: {
-    flexShrink: 1,
-    alignItems: "flex-end",
-    justifyContent: "flex-start",
-    minWidth: 108,
-    maxWidth: "42%",
-    paddingTop: 0,
-    marginLeft: 4,
-  },
-
-  topRightRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 6,
-    minHeight: 22,
-    width: "100%",
-    marginBottom: 2,
-  },
-
-  topIconAction: {
-    minWidth: 18,
-    minHeight: 18,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  menuBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: DF.border,
-    backgroundColor: DF.surface2 ?? "rgba(255,255,255,0.07)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 8,
-    marginTop: 1,
-  },
-
-  menuBar: {
-    width: 14,
-    height: 1.6,
-    borderRadius: 99,
-    backgroundColor: DF.textSoft ?? DF.text,
-    marginVertical: 1.4,
-  },
-
-  menuBarShort: {
-    width: 10,
-    height: 1.6,
-    borderRadius: 99,
-    backgroundColor: DF.textSoft ?? DF.text,
-    marginTop: 1.4,
-    alignSelf: "center",
-  },
-
-  logoWrap: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: DF.border,
-    backgroundColor: DF.surface2 ?? "rgba(255,255,255,0.07)",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: DF.shadow,
-    shadowOpacity: Platform.OS === "ios" ? 0.16 : 0,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 4,
-    marginTop: 1,
-  },
-
-  logo: {
-    width: 22,
-    height: 22,
-  },
-
-  textBlock: {
-    marginLeft: 8,
-    flex: 1,
-    minWidth: 0,
-    flexShrink: 1,
-    paddingTop: 0,
-    paddingRight: 4,
-  },
-
-  wordmarkRow: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    flexWrap: "nowrap",
-    flexShrink: 0,
-    alignSelf: "flex-start",
-    minWidth: 0,
-  },
-
-  wordmarkText: {
-    flexShrink: 1,
-    flexGrow: 1,
-    flexWrap: "nowrap",
-    includeFontPadding: false,
-  },
-
-  wordmarkMain: {
-    color: DF.brandWordmark ?? "#D4A017",
-    fontSize: 15,
-    fontWeight: "900",
-    letterSpacing: 0.1,
-    textTransform: "lowercase",
-  },
-
-  wordmarkDot: {
-    color: DF.aiWordmark ?? "#B22222",
-    fontSize: 15,
-    fontWeight: "900",
-    letterSpacing: 0.1,
-    textTransform: "lowercase",
-  },
-
-  wordmarkAi: {
-    color: DF.aiWordmark ?? "#B22222",
-    fontSize: 15,
-    fontWeight: "900",
-    letterSpacing: 0.1,
-    textTransform: "lowercase",
-  },
-
-  subtitle: {
-    marginTop: 2,
-    color: DF.textSoft ?? DF.muted,
-    fontSize: 10.5,
-    fontWeight: "700",
-    letterSpacing: 0.1,
-    lineHeight: 13,
-    paddingRight: 2,
-  },
-
-  rightTextBlock: {
-    alignItems: "flex-end",
-    justifyContent: "flex-start",
-    width: "100%",
-    minWidth: 0,
-  },
-
-  batteryBlock: {
-    alignItems: "flex-end",
-    width: "100%",
-    marginTop: 3,
-  },
-
-  rightTop: {
-    color: DF.text ?? "#FFFFFF",
-    fontSize: 9.2,
-    fontWeight: "800",
-    textAlign: "right",
-    lineHeight: 10.5,
-    width: "100%",
-  },
-
-  batteryRow: {
-    marginTop: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    width: "100%",
-  },
-
-  batteryWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    marginRight: 0,
-  },
-
-  batteryWrapCompact: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  batteryBody: {
-    width: 34,
-    height: 16,
-    borderRadius: 4.5,
-    borderWidth: 1.4,
-    borderColor: DF.textSoft ?? "rgba(255,255,255,0.62)",
-    backgroundColor: "rgba(255,255,255,0.08)",
-    overflow: "hidden",
-    position: "relative",
-  },
-
-  batteryBodyCompact: {
-    width: 20,
-    height: 9,
-    borderRadius: 3,
-    borderWidth: 1.1,
-    borderColor: DF.textSoft ?? "rgba(255,255,255,0.62)",
-    backgroundColor: "transparent",
-    overflow: "hidden",
-    position: "relative",
-  },
-
-  batteryFill: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 2.5,
-  },
-
-  batteryReserved: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    backgroundColor: "rgba(255, 214, 10, 0.72)",
-  },
-
-  postpaidUsedFill: {
-    position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    backgroundColor: "#64D2FF",
-  },
-
-  postpaidReservedFill: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    backgroundColor: "rgba(255, 214, 10, 0.82)",
-  },
-
-  batteryCap: {
-    width: 3,
-    height: 8,
-    borderRadius: 1.5,
-    marginLeft: 2,
-    backgroundColor: DF.textSoft ?? "rgba(255,255,255,0.62)",
-    opacity: 0.9,
-  },
-
-  batteryCapCompact: {
-    width: 2,
-    height: 5,
-    borderRadius: 1,
-    marginLeft: 2,
-    backgroundColor: DF.textSoft ?? "rgba(255,255,255,0.62)",
-    opacity: 0.9,
-  },
-
-  postpaidCap: {
-    backgroundColor: "#64D2FF",
-  },
-
-  batteryValue: {
-    color: DF.text ?? "#FFFFFF",
-    fontSize: 10,
-    fontWeight: "900",
-    textAlign: "right",
-    lineHeight: 13,
-    marginTop: 4,
-    width: "100%",
-  },
-
-  batteryCaption: {
-    color: DF.textSoft ?? DF.text,
-    fontSize: 9.5,
-    fontWeight: "800",
-    textAlign: "right",
-    lineHeight: 12,
-    marginTop: 2,
-    width: "100%",
-  },
-
-  rightBottom: {
-    marginTop: 1,
-    color: DF.textSoft ?? DF.text,
-    fontSize: 9,
-    fontWeight: "800",
-    textAlign: "right",
-    lineHeight: 11,
-    width: "100%",
-  },
-
-  fallbackWrap: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingTop: 4,
-  },
-
-  fallbackDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 99,
-    marginRight: 7,
-  },
-
-  fallbackText: {
-    color: DF.textSoft ?? DF.text,
-    fontWeight: "800",
-    fontSize: 11,
-    letterSpacing: 0.3,
-    textAlign: "right",
-  },
-
-  divider: {
-    height: 1,
-    backgroundColor: DF.hairline ?? "rgba(255,255,255,0.08)",
-  },
+  safe: { backgroundColor: DF.bg },
+  wrap: { paddingHorizontal: 12, paddingVertical: 6, flexDirection: "row", alignItems: "center", gap: 5 },
+  stacked: { flexDirection: "column", alignItems: "stretch" },
+  left: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 },
+  menuBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  logo: { width: 28, height: 28 },
+  textBlock: { flex: 1, minWidth: 0, gap: 2 },
+  wordmarkText: { fontSize: 16, fontWeight: "800" },
+  wordmarkMain: { color: DF.brandWordmark },
+  wordmarkAi: { color: DF.aiWordmark },
+  subtitle: { color: DF.textSoft, fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  actions: { flexDirection: "row", alignItems: "center", flexShrink: 0, gap: 0 },
+  stackedActions: { justifyContent: "flex-end", flexWrap: "wrap" },
+  balanceButton: { minHeight: 44, paddingHorizontal: 8, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 5, borderWidth: 1, borderColor: "rgba(212,175,96,0.55)", borderRadius: 12, backgroundColor: "rgba(212,175,96,0.06)" },
+  balanceText: { color: DF.brandStrong, fontSize: 13, fontWeight: "700" },
+  status: { flexDirection: "row", alignItems: "center", gap: 6 },
+  statusDot: { width: 7, height: 7, borderRadius: 4 },
+  details: { marginHorizontal: 16, marginBottom: 10, borderRadius: 14, padding: 14, backgroundColor: "#191919", borderColor: DF.border, borderWidth: 1, gap: 7 },
+  detailsTitle: { color: DF.text, fontSize: 15, lineHeight: 20, fontWeight: "700" },
+  detailsText: { color: DF.textSoft, fontSize: 13, lineHeight: 19 },
+  creditTrack: { height: 5, borderRadius: 4, position: "relative", overflow: "hidden", backgroundColor: DF.surface3 },
+  creditFill: { position: "absolute", top: 0, bottom: 0, left: 0, borderRadius: 4 },
+  manageButton: { minHeight: 44, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  manageText: { flex: 1, color: DF.brandStrong, fontSize: 14, fontWeight: "700" },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: DF.border },
 });

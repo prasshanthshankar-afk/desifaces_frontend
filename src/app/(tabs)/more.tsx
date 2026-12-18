@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DF } from "../../core/theme/colors";
 import { useAuth } from "../../core/auth/AuthContext";
+import PikuLauncher from "../../features/assistant/PikuLauncher";
 import SpendingSummaryCard from "../../components/pricing/SpendingSummaryCard";
 
 type RouteTarget =
@@ -143,10 +144,11 @@ export default function MoreScreen() {
         <Section title="Manage" items={manageItems} />
 
         <View style={styles.assistantNote}>
-          <Ionicons name="sparkles-outline" size={17} color={DF.cyan} />
-          <Text style={styles.assistantText}>
-            Piku remains available throughout the app for contextual guidance; it does not need another navigation item.
-          </Text>
+          <PikuLauncher />
+          <View style={styles.itemCopy}>
+            <Text style={styles.itemTitle}>Ask Piku</Text>
+            <Text style={styles.itemSubtitle}>Get contextual help with your account and creations.</Text>
+          </View>
         </View>
       </ScrollView>
     </View>

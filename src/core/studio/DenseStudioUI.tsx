@@ -10,44 +10,31 @@ import {
 } from "react-native";
 
 import { DF } from "../theme/colors";
+import { studioViewport } from "./nativeLayout";
 
 // V3 convergence rule: Story/Multi-person uses the same desifaces typography
 // hierarchy and default app font as the established single-studio experience.
 // Do not introduce a separate Story font family or oversized V3 hierarchy here.
 export const STUDIO = {
-  bg: (DF as any)?.night ?? "#0E0F14",
-  surface: (DF as any)?.night2 ?? "#141824",
+  bg: DF.bg,
+  surface: "#191919",
   surfaceSoft: "rgba(255,255,255,0.035)",
-  raised: "#181D28",
-  text: (DF as any)?.text ?? "#FFFFFF",
-  muted: (DF as any)?.muted ?? "rgba(255,255,255,0.62)",
-  faint: "rgba(255,255,255,0.40)",
-  border: (DF as any)?.border ?? "rgba(255,255,255,0.09)",
-  accent: "#F8B848",
-  accentText: "#FFE0A2",
-  accentFill: "rgba(248,184,72,0.10)",
-  accentBorder: "rgba(248,184,72,0.30)",
+  raised: "#202020",
+  text: "#F5F5F5",
+  muted: "#A3A3A3",
+  faint: "#969696",
+  border: "#333333",
+  accent: "#D4AF60",
+  accentText: "#E9CC8A",
+  accentFill: "rgba(212,175,96,0.10)",
+  accentBorder: "rgba(212,175,96,0.48)",
   danger: "#FF7B86",
   success: "#43D17B",
 };
 
 export function useStudioViewport() {
-  const { width, height } = useWindowDimensions();
-  const compact = width < 390;
-  const wide = width >= 700;
-  const veryWide = width >= 980;
-
-  return {
-    width,
-    height,
-    compact,
-    wide,
-    veryWide,
-    contentMaxWidth: veryWide ? 1180 : wide ? 980 : 760,
-    horizontalPadding: compact ? 10 : 14,
-    mediaSize: veryWide ? 152 : wide ? 140 : compact ? 92 : 110,
-    actionWidth: veryWide ? 136 : wide ? 124 : compact ? 96 : 104,
-  };
+  const { width, height, fontScale } = useWindowDimensions();
+  return studioViewport(width, height, fontScale);
 }
 
 export function StudioHero({
@@ -61,14 +48,51 @@ export function StudioHero({
   subtitle?: string | null;
   right?: React.ReactNode;
 }) {
+  const { wide } = useStudioViewport();
   return (
-    <View style={styles.heroRow}>
-      <View style={styles.heroText}>
+    <View style={[styles.heroRow, !wide && styles.heroStack]}>
+      <View style={[styles.heroText, !wide && styles.heroTextStack]}>
         <Text style={styles.eyebrow}>{eyebrow}</Text>
         <Text style={styles.title}>{title}</Text>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
       </View>
-      {right ? <View style={styles.heroRight}>{right}</View> : null}
+      {right ? <View style={[styles.heroRight, !wide && styles.heroRightStack]}>{right}</View> : null}
+    </View>
+  );
+}
+
+export function StoryWorkflowProgress({ active, canonicalStage, complete = false }: {
+  active: "story" | "face" | "audio" | "fusion";
+  canonicalStage?: string | null;
+  complete?: boolean;
+}) {
+  const steps = [
+    { key: "story", label: "Story" },
+    { key: "face", label: "Faces" },
+    { key: "audio", label: "Audio" },
+    { key: "fusion", label: "Video" },
+  ] as const;
+  const canonicalIndex = complete ? steps.length : canonicalStage === "story_final"
+    ? 3 : steps.findIndex(step => step.key === canonicalStage);
+  return (
+    <View style={styles.workflowRow} accessibilityRole="summary">
+      {steps.map((step, index) => {
+        const done = canonicalIndex > index;
+        const current = step.key === active;
+        return (
+          <View key={step.key} style={styles.workflowStep}
+            accessibilityLabel={step.label + (done ? ", completed" : current ? ", current screen" : ", pending")}>
+            <View style={styles.workflowTrack}>
+              {index > 0 ? <View style={[styles.workflowLine, done && styles.workflowLineDone]} /> : <View style={styles.workflowLineEmpty} />}
+              <View style={[styles.workflowDot, (done || current) && styles.workflowDotActive]}>
+                {done ? <Text style={styles.workflowCheck}>✓</Text> : current ? <View style={styles.workflowCurrentDot} /> : null}
+              </View>
+              {index < steps.length - 1 ? <View style={[styles.workflowLine, done && styles.workflowLineDone]} /> : <View style={styles.workflowLineEmpty} />}
+            </View>
+            <Text style={[styles.workflowLabel, current && styles.workflowLabelActive]}>{step.label}</Text>
+          </View>
+        );
+      })}
     </View>
   );
 }
@@ -112,7 +136,6 @@ export function StatusPill({
           tone === "success" && styles.statusTextSuccess,
           tone === "danger" && styles.statusTextDanger,
         ]}
-        numberOfLines={2}
       >
         {value}
       </Text>
@@ -156,7 +179,6 @@ export function CompactButton({
           tone === "primary" && styles.buttonTextPrimary,
           tone === "danger" && styles.buttonTextDanger,
         ]}
-        numberOfLines={2}
       >
         {label}
       </Text>
@@ -215,7 +237,22 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 2,
   },
-  heroText: { flex: 1, minWidth: 220, gap: 4 },
+  heroStack: { flexDirection: "column", alignItems: "stretch" },
+  heroText: { flex: 1, minWidth: 0, gap: 6 },
+  heroTextStack: { flex: 0, width: "100%" },
+  heroRightStack: { alignSelf: "stretch", minWidth: 0 },
+  workflowRow: { flexDirection: "row", alignItems: "flex-start", marginVertical: 2, paddingVertical: 8 },
+  workflowStep: { flex: 1, minWidth: 0, alignItems: "center", gap: 6 },
+  workflowTrack: { flexDirection: "row", alignItems: "center", width: "100%" },
+  workflowLine: { height: 1, flex: 1, backgroundColor: STUDIO.border },
+  workflowLineEmpty: { flex: 1 },
+  workflowLineDone: { backgroundColor: STUDIO.accent },
+  workflowDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surface, alignItems: "center", justifyContent: "center" },
+  workflowDotActive: { borderColor: STUDIO.accent, borderWidth: 2 },
+  workflowCheck: { color: STUDIO.accentText, fontSize: 14, fontWeight: "700" },
+  workflowCurrentDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: STUDIO.accent },
+  workflowLabel: { color: STUDIO.muted, fontSize: 12, textAlign: "center", fontWeight: "500" },
+  workflowLabelActive: { color: STUDIO.accentText, fontWeight: "700" },
   heroRight: { flexShrink: 0, alignSelf: "flex-start", minWidth: 110 },
   eyebrow: {
     color: STUDIO.accentText,
@@ -226,16 +263,16 @@ const styles = StyleSheet.create({
   },
   title: {
     color: STUDIO.text,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "900",
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: "700",
     letterSpacing: -0.15,
   },
   subtitle: {
     color: STUDIO.muted,
-    fontSize: 12,
-    lineHeight: 17,
-    fontWeight: "700",
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "500",
     maxWidth: 720,
   },
   surface: {
@@ -243,11 +280,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: STUDIO.border,
     backgroundColor: STUDIO.surface,
-    padding: 12,
+    padding: 14,
   },
   surfaceAccent: {
     borderColor: STUDIO.accentBorder,
-    backgroundColor: STUDIO.accentFill,
+    backgroundColor: STUDIO.surface,
   },
   statusPill: {
     alignSelf: "flex-start",
@@ -269,7 +306,7 @@ const styles = StyleSheet.create({
   statusTextSuccess: { color: "#A8F1C4" },
   statusTextDanger: { color: "#FFC0C6" },
   button: {
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
@@ -277,13 +314,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 11,
   },
   buttonFill: { width: "100%" },
-  buttonPrimary: { borderColor: STUDIO.accentBorder, backgroundColor: "rgba(248,184,72,0.18)" },
+  buttonPrimary: { borderColor: STUDIO.accent, backgroundColor: STUDIO.accent },
   buttonDanger: { borderColor: "rgba(255,123,134,0.28)", backgroundColor: "rgba(255,123,134,0.07)" },
-  buttonText: { color: "rgba(255,255,255,0.88)", fontSize: 12, lineHeight: 16, fontWeight: "900", textAlign: "center" },
-  buttonTextPrimary: { color: STUDIO.accentText },
+  buttonText: { color: "rgba(255,255,255,0.88)", fontSize: 14, lineHeight: 20, fontWeight: "700", textAlign: "center" },
+  buttonTextPrimary: { color: "#101010" },
   buttonTextDanger: { color: "#FFC0C6" },
   disabled: { opacity: 0.42 },
   pressed: { opacity: 0.76, transform: [{ scale: 0.99 }] },
@@ -294,7 +331,7 @@ const styles = StyleSheet.create({
   progressTrack: { height: 4, borderRadius: 99, backgroundColor: "rgba(255,255,255,0.08)", overflow: "hidden" },
   progressFill: { height: "100%", borderRadius: 99, backgroundColor: STUDIO.accent },
   sectionRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8 },
-  sectionTitle: { flexShrink: 1, color: STUDIO.text, fontSize: 13, lineHeight: 18, fontWeight: "900" },
-  sectionMeta: { flexShrink: 1, color: STUDIO.muted, fontSize: 11, lineHeight: 15, fontWeight: "800", textAlign: "right" },
+  sectionTitle: { flexShrink: 1, color: STUDIO.text, fontSize: 17, lineHeight: 22, fontWeight: "700" },
+  sectionMeta: { flexShrink: 1, color: STUDIO.muted, fontSize: 12, lineHeight: 17, fontWeight: "600", textAlign: "right" },
   divider: { height: 1, backgroundColor: "rgba(255,255,255,0.06)" },
 });

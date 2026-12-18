@@ -23,6 +23,7 @@ import {
   StatusPill,
   STUDIO,
   StudioHero,
+  StoryWorkflowProgress,
   Surface,
   useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
@@ -463,7 +464,7 @@ export default function MultiPersonStoryFinalScreen({
             workspace?.title ||
             "Your final Story"
           }
-          subtitle="Join the approved scenes in Story order into one final video. Face, Audio and approved scene renders stay locked and are reused."
+          subtitle="Assemble your approved scenes into one final video. Faces and voices stay locked."
           right={
             <ProgressLine
               current={approvedScenes}
@@ -472,6 +473,7 @@ export default function MultiPersonStoryFinalScreen({
             />
           }
         />
+        <StoryWorkflowProgress active="fusion" canonicalStage={workflow?.current_stage} complete={complete} />
 
         {message ? (
           <Surface

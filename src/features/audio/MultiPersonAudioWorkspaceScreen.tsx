@@ -21,11 +21,11 @@ import { useAuth } from "../../core/auth/AuthContext";
 import {
   CompactButton,
   Divider,
-  ProgressLine,
   SectionLabel,
   StatusPill,
   STUDIO,
   StudioHero,
+  StoryWorkflowProgress,
   Surface,
   useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
@@ -807,9 +807,10 @@ export default function MultiPersonAudioWorkspaceScreen({
         <StudioHero
           eyebrow="STORY • AUDIO"
           title={workspace?.title || "Character voices"}
-          subtitle="desifaces prepares compatible voices from your story. Once confirmed, all independent dialogue lines are submitted together and generated in parallel."
-          right={<ProgressLine current={approvedCount} total={stages.length} label="Dialogue" />}
+          subtitle="Choose your character voices, then price and create the dialogue."
+
         />
+        <StoryWorkflowProgress active="audio" canonicalStage={workflow?.current_stage} complete={workflow?.state === "completed"} />
 
         {message ? (
           <Surface style={styles.messageBox} accent>
@@ -898,7 +899,7 @@ export default function MultiPersonAudioWorkspaceScreen({
 
         <SectionLabel title="Conversation" meta={`${approvedCount}/${stages.length} approved`} />
         <Surface style={styles.pricingBar} accent={allPriceableQuoted || generatingCount > 0}>
-          <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ minWidth: 0 }}>
             <Text style={styles.pricingTitle}>
               {generatingCount > 0
                 ? `Creating ${generatingCount} Audio line${generatingCount === 1 ? "" : "s"} in parallel`
@@ -916,17 +917,17 @@ export default function MultiPersonAudioWorkspaceScreen({
           </View>
           <View style={styles.pricingActions}>
             {!allPriceableQuoted && priceableStages.length && generatingCount === 0 ? (
-              <CompactButton label="Check price" onPress={() => void checkConversationPrice()} disabled={busy} />
+              <CompactButton label="Check price" onPress={() => void checkConversationPrice()} disabled={busy} tone="primary" fill />
             ) : null}
             {allPriceableQuoted && generatingCount === 0 ? (
-              <CompactButton label="Confirm & create in parallel" onPress={generateConversation} disabled={busy} tone="primary" />
+              <CompactButton label="Confirm & create in parallel" onPress={generateConversation} disabled={busy} tone="primary" fill />
             ) : null}
             {allPriceableQuoted && generatingCount === 0 ? (
-              <CompactButton label="Reprice" onPress={() => void checkConversationPrice()} disabled={busy} />
+              <CompactButton label="Reprice" onPress={() => void checkConversationPrice()} disabled={busy} fill />
             ) : null}
-            {revisableCount ? <CompactButton label={`Revise All (${revisableCount})`} onPress={() => requestRevisions(stages)} disabled={busy} /> : null}
+            {revisableCount ? <CompactButton label={`Revise All (${revisableCount})`} onPress={() => requestRevisions(stages)} disabled={busy} fill /> : null}
             {reviewableCount ? (
-              <CompactButton label={`Approve ready (${reviewableCount})`} onPress={() => void approveReady()} disabled={busy} tone="primary" />
+              <CompactButton label={`Approve ready (${reviewableCount})`} onPress={() => void approveReady()} disabled={busy} tone="primary" fill />
             ) : null}
           </View>
         </Surface>
@@ -943,18 +944,18 @@ export default function MultiPersonAudioWorkspaceScreen({
             return (
               <Surface key={stage.stage_run_id} accent={stage.state === "approved"} style={styles.dialogueCard}>
                 <View style={styles.dialogueRow}>
-                  <View style={styles.dialogueIndex}><Text style={styles.dialogueIndexText}>{index + 1}</Text></View>
+                  <View style={styles.dialogueHead}>
+                    <View style={styles.dialogueIndex}><Text style={styles.dialogueIndexText}>{index + 1}</Text></View>
+                    <Text style={styles.dialogueSpeaker}>{participant?.display_name || "Character"}</Text>
+                    <StatusPill value={stageLabel(stage, preview)} tone={stageTone(stage, preview)} />
+                  </View>
                   <View style={styles.dialogueBody}>
-                    <View style={styles.dialogueHead}>
-                      <Text style={styles.dialogueSpeaker}>{participant?.display_name || "Character"}</Text>
-                      <StatusPill value={stageLabel(stage, preview)} tone={stageTone(stage, preview)} />
-                    </View>
-                    <Text style={styles.dialogueText} numberOfLines={3}>{text}</Text>
+                    <Text style={styles.dialogueText}>{text}</Text>
                     {preview ? (
                       <Text style={styles.dialoguePrice}>{lineCredits !== null ? `${lineCredits} credits` : "Price ready"}</Text>
                     ) : null}
                   </View>
-                  <View style={[styles.dialogueActions, { width: viewport.actionWidth }]}>
+                  <View style={styles.dialogueActions}>
                     {["awaiting_review", "approved"].includes(stage.state) ? (
                       <CompactButton label="Play" onPress={() => void playStage(stage)} disabled={busy} fill />
                     ) : null}
@@ -970,7 +971,7 @@ export default function MultiPersonAudioWorkspaceScreen({
                     {stage.state === "generating" ? <ActivityIndicator size="small" color={STUDIO.accent} /> : null}
                     {stage.state === "approved" ? <StatusPill value="Locked" tone="success" /> : null}
                     {clean(sync?.error_message) ? (
-                      <Text style={styles.lineError} numberOfLines={2}>{clean(sync?.error_message)}</Text>
+                      <Text style={styles.lineError}>{clean(sync?.error_message)}</Text>
                     ) : null}
                   </View>
                 </View>
@@ -1003,38 +1004,38 @@ export default function MultiPersonAudioWorkspaceScreen({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: STUDIO.bg },
-  content: { width: "100%", alignSelf: "center", paddingTop: 10, paddingBottom: 120, gap: 10 },
+  content: { width: "100%", alignSelf: "center", paddingTop: 16, paddingBottom: 28, gap: 16 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
   helper: { color: STUDIO.muted, fontSize: 12, lineHeight: 16, fontWeight: "700" },
   messageBox: { padding: 10 },
   messageText: { color: "#FFE6B2", fontSize: 11, lineHeight: 16, fontWeight: "700" },
-  characterCard: { gap: 10, padding: 10 },
-  characterHead: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  characterName: { color: STUDIO.text, fontSize: 14, lineHeight: 18, fontWeight: "900" },
-  characterMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
+  characterCard: { gap: 12, padding: 14 },
+  characterHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 10 },
+  characterName: { color: STUDIO.text, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  characterMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
   choiceGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  choiceCard: { flex: 1, minWidth: 145, borderRadius: 12, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft, padding: 9, minHeight: 67 },
+  choiceCard: { flexGrow: 1, flexBasis: 140, minWidth: 0, borderRadius: 12, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft, padding: 9, minHeight: 67 },
   choiceKicker: { color: STUDIO.faint, fontSize: 10, lineHeight: 14, fontWeight: "900", letterSpacing: 0.2 },
-  choiceValue: { color: STUDIO.text, fontSize: 12, lineHeight: 16, fontWeight: "900", marginTop: 4 },
+  choiceValue: { color: STUDIO.text, fontSize: 16, lineHeight: 22, fontWeight: "700", marginTop: 4 },
   choiceHint: { color: STUDIO.muted, fontSize: 10, lineHeight: 14, fontWeight: "700", marginTop: 2 },
-  saveRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
-  saveHint: { flex: 1, color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700" },
-  pricingBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, padding: 10 },
-  pricingTitle: { color: STUDIO.text, fontSize: 13, lineHeight: 18, fontWeight: "900" },
-  pricingMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 2 },
-  pricingActions: { flexDirection: "row", flexWrap: "wrap", gap: 7, justifyContent: "flex-end" },
-  dialogueList: { gap: 7 },
-  dialogueCard: { padding: 9 },
-  dialogueRow: { flexDirection: "row", alignItems: "stretch", gap: 9 },
+  saveRow: { gap: 8 },
+  saveHint: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500" },
+  pricingBar: { gap: 12, padding: 14 },
+  pricingTitle: { color: STUDIO.text, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  pricingMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 2 },
+  pricingActions: { gap: 8, width: "100%" },
+  dialogueList: { gap: 12 },
+  dialogueCard: { padding: 14 },
+  dialogueRow: { gap: 12 },
   dialogueIndex: { width: 30, height: 30, borderRadius: 10, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft, alignItems: "center", justifyContent: "center" },
   dialogueIndexText: { color: STUDIO.accentText, fontSize: 11, lineHeight: 15, fontWeight: "900" },
-  dialogueBody: { flex: 1, minWidth: 0, gap: 4 },
-  dialogueHead: { flexDirection: "row", alignItems: "center", gap: 7 },
-  dialogueSpeaker: { flex: 1, color: STUDIO.text, fontSize: 12, lineHeight: 16, fontWeight: "900" },
-  dialogueText: { color: "rgba(255,255,255,0.84)", fontSize: 12, lineHeight: 17, fontWeight: "700" },
+  dialogueBody: { minWidth: 0, gap: 6 },
+  dialogueHead: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  dialogueSpeaker: { flexGrow: 1, flexBasis: 100, minWidth: 0, color: STUDIO.text, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  dialogueText: { color: STUDIO.text, fontSize: 15, lineHeight: 22, fontWeight: "400" },
   dialoguePrice: { color: STUDIO.accentText, fontSize: 10, lineHeight: 14, fontWeight: "800" },
-  dialogueActions: { flexShrink: 0, justifyContent: "center", gap: 5 },
-  lineError: { color: "#FFC0C6", fontSize: 10, lineHeight: 14, fontWeight: "700" },
+  dialogueActions: { width: "100%", gap: 8 },
+  lineError: { color: "#FFC0C6", fontSize: 13, lineHeight: 19, fontWeight: "500" },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 2 },
   footerTitle: { color: STUDIO.text, fontSize: 11, fontWeight: "900" },
   footerMeta: { color: STUDIO.muted, fontSize: 10, fontWeight: "800" },

@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -114,13 +114,13 @@ export default function AssistantOverlay() {
 
 function AuthenticatedAssistantOverlay() {
   const { isAuthed, isReady } = useAuth();
-  const { override } = useAssistantContext();
+  const { override, open, openAssistant, closeAssistant, launcherCount } = useAssistantContext();
   const pathname = usePathname();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const insets = useSafeAreaInsets();
   const scrollRef = useRef<ScrollView | null>(null);
 
-  const [open, setOpen] = useState(false);
+  useEffect(() => () => closeAssistant(), [closeAssistant]);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -192,7 +192,7 @@ function AuthenticatedAssistantOverlay() {
       const query = new URLSearchParams(String(action.href || "").split("?")[1]?.split("#")[0] || "");
       const workflowId = query.get("workflow_id") || query.get("workflowId");
       const experience = query.get("experience");
-      setOpen(false);
+      closeAssistant();
       router.push({
         pathname: "/(tabs)/face/story/[storyId]",
         params: { storyId, resumeOnly: "1", ...(workflowId ? { workflowId } : {}), ...(experience === "shared_scene" || experience === "separate_faces" ? { experience } : {}) },
@@ -200,7 +200,7 @@ function AuthenticatedAssistantOverlay() {
       return;
     }
     setDraft(action.label);
-  }, []);
+  }, [closeAssistant]);
 
   const hideForRoute =
     pathname.startsWith("/(auth)") || pathname.includes("/login") || pathname === "/";
@@ -208,21 +208,21 @@ function AuthenticatedAssistantOverlay() {
 
   return (
     <>
-      <Pressable
+      {launcherCount === 0 ? <Pressable
         accessibilityRole="button"
         accessibilityLabel="Open Piku"
-        onPress={() => setOpen(true)}
+        onPress={() => openAssistant()}
         style={[styles.launcher, { bottom: Math.max(insets.bottom + 76, 92) }]}
       >
         <PikuMark size={52} />
-      </Pressable>
+      </Pressable> : null}
 
-      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} animationType="slide" transparent onRequestClose={() => closeAssistant()}>
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalRoot}
         >
-          <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
+          <Pressable style={styles.backdrop} onPress={() => closeAssistant()} />
           <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 14) }]}>
             <View style={styles.handle} />
             <View style={styles.header}>
@@ -239,7 +239,7 @@ function AuthenticatedAssistantOverlay() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Close Piku"
-                onPress={() => setOpen(false)}
+                onPress={() => closeAssistant()}
                 style={styles.close}
               >
                 <Ionicons name="close" size={22} color={C.text} />

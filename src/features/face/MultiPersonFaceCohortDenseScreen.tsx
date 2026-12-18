@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -21,6 +22,7 @@ import {
   StatusPill,
   STUDIO,
   StudioHero,
+  StoryWorkflowProgress,
   Surface,
   useStudioViewport,
 } from "../../core/studio/DenseStudioUI";
@@ -460,9 +462,9 @@ export default function MultiPersonFaceCohortDenseScreen({
         <StudioHero
           eyebrow="STORY • FACE"
           title={workspace?.title || "Character cast"}
-          subtitle="Reuse identities you own or create the remaining cast together. New Face jobs are submitted in parallel so one slow character does not block the rest."
-          right={<ProgressLine current={approved} total={required} label="Cast" />}
+
         />
+        <StoryWorkflowProgress active="face" canonicalStage={workflow?.current_stage} complete={workflow?.state === "completed"} />
 
         {message ? (
           <Surface style={styles.messageBox} accent>
@@ -470,7 +472,7 @@ export default function MultiPersonFaceCohortDenseScreen({
           </Surface>
         ) : null}
 
-        {batchTargets.length || generatingCount || reviewReadyCount ? (
+        {required > 1 && (batchTargets.length || generatingCount || reviewReadyCount) ? (
           <Surface style={styles.batchCard} accent={batchQuoted || generatingCount > 0}>
             <View style={styles.batchHeader}>
               <View style={{ flex: 1, minWidth: 0 }}>
@@ -508,8 +510,8 @@ export default function MultiPersonFaceCohortDenseScreen({
         ) : null}
 
         <SectionLabel
-          title="Your cast"
-          meta={approved === required && required > 0 ? "Ready for Audio" : `${Math.max(0, required - approved)} to finish`}
+          title={required === 1 ? (approved === 1 ? "Presenter ready" : reviewReadyCount ? "Review your presenter" : "Choose your presenter") : "Your cast"}
+          meta={`${approved}/${required} approved`}
         />
 
         {stages.map((stage, index) => {
@@ -527,47 +529,61 @@ export default function MultiPersonFaceCohortDenseScreen({
           const prompt = clean(preview?.studio_input?.user_prompt || synced?.prompt_used);
           const attempt = synced?.attempt_no || stage.metadata?.face_attempt_count;
 
+          const savedFaceAction = stage.state !== "approved" && onUseSavedFace && participantId ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel="Use saved Face" onPress={() => onUseSavedFace(participantId)} disabled={isBusy || stage.state === "generating"} style={({pressed}) => [styles.reuseAction, (isBusy || stage.state === "generating") && styles.disabled, pressed && styles.pressed]}>
+                      <Ionicons name="images-outline" size={22} color={STUDIO.accentText} />
+                      <View style={styles.reuseCopy}>
+                        <Text style={styles.reuseTitle}>Use saved Face</Text>
+                        <Text style={styles.reuseMeta}>Reuse an existing identity at no added Face-generation charge.</Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color={STUDIO.muted} />
+                    </Pressable>
+                  ) : null;
+
           return (
             <Surface key={stage.stage_run_id} accent={stage.state === "approved"} style={styles.characterCard}>
-              <View style={styles.characterRow}>
-                <View style={[styles.mediaBox, { width: viewport.mediaSize, height: Math.round(viewport.mediaSize * 1.18) }]}>
-                  {imageUrl ? (
-                    <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="cover" />
-                  ) : (
-                    <View style={styles.placeholder}>
-                      {stage.state === "generating" ? <ActivityIndicator color={STUDIO.accent} /> : null}
-                      <Text style={styles.placeholderIndex}>{index + 1}</Text>
-                    </View>
-                  )}
+              {imageUrl ? (
+                <View style={styles.mediaBox}>
+                  <Image source={{ uri: imageUrl }} style={styles.image} resizeMode="contain" accessibilityLabel={participant?.display_name || "Face preview"} />
                 </View>
-
-                <View style={styles.details}>
-                  <View style={styles.nameRow}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.name} numberOfLines={2}>{participant?.display_name || `Character ${index + 1}`}</Text>
-                      <Text style={styles.meta} numberOfLines={2}>{participantMeta(participant) || "Character identity"}</Text>
-                    </View>
-                    <StatusPill value={humanState(stage.state)} tone={stageTone(stage.state)} />
+              ) : null}
+              <View style={styles.identityRow}>
+                {!imageUrl ? (
+                  <View style={styles.placeholder}>
+                    {stage.state === "generating" ? <ActivityIndicator color={STUDIO.accent} /> : <Ionicons name="person-outline" size={28} color={STUDIO.muted} />}
                   </View>
+                ) : null}
+                <View style={styles.details}>
+                  <Text style={styles.name}>{participant?.display_name || `Character ${index + 1}`}</Text>
+                  <Text style={styles.meta}>{participantMeta(participant) || "Character identity"}</Text>
+                  <StatusPill value={humanState(stage.state)} tone={stageTone(stage.state)} />
+                </View>
+              </View>
+              <Text style={styles.status}>{shortStatus(stage, needsChoice)}</Text>
 
-                  <Text style={styles.status} numberOfLines={2}>{shortStatus(stage, needsChoice)}</Text>
-
+              <View style={styles.characterContent}>
                   {needsChoice ? (
                     <View style={styles.choiceBox}>
-                      <Text style={styles.choiceTitle}>How should this Face be presented?</Text>
-                      <Text style={styles.choiceMeta}>This cannot be guessed from a name or story. Choose once, or reuse a saved Face.</Text>
+                      <Text style={styles.choiceTitle}>Face presentation</Text>
+                      <Text style={styles.choiceMeta}>Choose once, or reuse a saved Face.</Text>
                       <View style={styles.choiceRow}>
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Female"
                           onPress={() => void choosePresentation(stage, "female")}
                           disabled={isBusy}
-                          style={({ pressed }) => [styles.choiceButton, pressed && styles.pressed]}
+                          accessibilityState={{disabled: isBusy}}
+                          style={({ pressed }) => [styles.choiceButton, isBusy && styles.disabled, pressed && styles.pressed]}
                         >
                           <Text style={styles.choiceButtonText}>Female</Text>
                         </Pressable>
                         <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Male"
                           onPress={() => void choosePresentation(stage, "male")}
                           disabled={isBusy}
-                          style={({ pressed }) => [styles.choiceButton, pressed && styles.pressed]}
+                          accessibilityState={{disabled: isBusy}}
+                          style={({ pressed }) => [styles.choiceButton, isBusy && styles.disabled, pressed && styles.pressed]}
                         >
                           <Text style={styles.choiceButtonText}>Male</Text>
                         </Pressable>
@@ -585,23 +601,22 @@ export default function MultiPersonFaceCohortDenseScreen({
                   {prompt ? (
                     <View style={styles.promptLine}>
                       <Text style={styles.promptLabel}>desifaces direction</Text>
-                      <Text style={styles.promptText} numberOfLines={viewport.compact ? 2 : 3}>{prompt}</Text>
+                      <Text style={styles.promptText}>{prompt}</Text>
                     </View>
                   ) : null}
 
                   {attempt ? <Text style={styles.attempt}>Attempt {String(attempt)}</Text> : null}
                 </View>
 
-                <View style={[styles.actionRail, { width: viewport.actionWidth }]}>
+                <View style={styles.actionRail}>
                   {isBusy ? <ActivityIndicator size="small" color={STUDIO.accent} /> : null}
 
-                  {stage.state !== "approved" && onUseSavedFace && participantId ? (
-                    <CompactButton label="Saved Face" onPress={() => onUseSavedFace(participantId)} disabled={isBusy || stage.state === "generating"} fill />
-                  ) : null}
-
+                  {!canReview ? savedFaceAction : null}
+                  {needsChoice && !canPrice ? <CompactButton label="Check price" onPress={() => void checkPrice(stage)} disabled fill /> : null}
                   {canPrice && !preview ? (
                     <CompactButton
                       label={stage.state === "failed" ? "Retry price" : stage.state === "rejected" ? "New version" : "Check price"}
+                      tone="primary"
                       onPress={() => void checkPrice(stage)}
                       disabled={isBusy || batchBusy}
                       fill
@@ -623,16 +638,16 @@ export default function MultiPersonFaceCohortDenseScreen({
 
                   {canReview ? (
                     <>
-                      <CompactButton label="Approve" onPress={() => void review(stage, "approved")} disabled={isBusy} tone="primary" fill />
+                      <CompactButton label="Approve Face" onPress={() => void review(stage, "approved")} disabled={isBusy} tone="primary" fill />
                       <CompactButton label="Revise" onPress={() => void review(stage, "revise")} disabled={isBusy} fill />
                       <CompactButton label="Reject" onPress={() => void review(stage, "rejected")} disabled={isBusy} tone="danger" fill />
                     </>
                   ) : null}
 
+                  {canReview ? savedFaceAction : null}
                   {stage.state === "generating" ? <CompactButton label="Refresh" onPress={() => void syncStage(stage)} disabled={isBusy} fill /> : null}
                   {stage.state === "approved" ? <StatusPill value="Locked" tone="success" /> : null}
                 </View>
-              </View>
             </Surface>
           );
         })}
@@ -640,7 +655,6 @@ export default function MultiPersonFaceCohortDenseScreen({
         <Divider />
         <View style={styles.footerRow}>
           <Text style={styles.footerTitle}>{approved === required && required > 0 ? "Cast ready for Audio" : "Face cast in progress"}</Text>
-          <Text style={styles.footerMeta}>{approved}/{required} approved</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -649,41 +663,45 @@ export default function MultiPersonFaceCohortDenseScreen({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: STUDIO.bg },
-  content: { width: "100%", alignSelf: "center", paddingTop: 10, paddingBottom: 120, gap: 10 },
+  content: { width: "100%", alignSelf: "center", paddingTop: 16, paddingBottom: 28, gap: 16 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10 },
   loading: { color: STUDIO.muted, fontSize: 11, fontWeight: "700" },
   messageBox: { padding: 10 },
   messageText: { color: STUDIO.text, fontSize: 11, lineHeight: 16, fontWeight: "700" },
   batchCard: { padding: 11, gap: 9 },
-  batchHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-  batchTitle: { color: STUDIO.text, fontSize: 12, fontWeight: "900" },
-  batchMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700", marginTop: 3 },
+  batchHeader: { gap: 10 },
+  batchTitle: { color: STUDIO.text, fontSize: 16, fontWeight: "700" },
+  batchMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19, fontWeight: "500", marginTop: 3 },
   batchActions: { flexDirection: "row", flexWrap: "wrap", gap: 7, alignItems: "center" },
-  characterCard: { padding: 10 },
-  characterRow: { flexDirection: "row", alignItems: "stretch", gap: 10 },
-  mediaBox: { flexShrink: 0, borderRadius: 13, overflow: "hidden", backgroundColor: STUDIO.surfaceSoft, borderWidth: 1, borderColor: STUDIO.border },
+  characterCard: { padding: 14, gap: 12 },
+  identityRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  characterContent: { gap: 12 },
+  mediaBox: { width: "100%", aspectRatio: 4 / 3, borderRadius: 13, overflow: "hidden", backgroundColor: STUDIO.bg, borderWidth: 1, borderColor: STUDIO.border },
   image: { width: "100%", height: "100%" },
-  placeholder: { flex: 1, alignItems: "center", justifyContent: "center", gap: 6 },
-  placeholderIndex: { color: STUDIO.faint, fontSize: 19, fontWeight: "900" },
-  details: { flex: 1, minWidth: 0, justifyContent: "center", gap: 5 },
-  nameRow: { flexDirection: "row", alignItems: "flex-start", gap: 7 },
-  name: { color: STUDIO.text, fontSize: 15, lineHeight: 18, fontWeight: "900", letterSpacing: -0.15 },
-  meta: { color: STUDIO.accentText, fontSize: 11, lineHeight: 15, fontWeight: "800", marginTop: 1 },
-  status: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700" },
-  choiceBox: { borderWidth: 1, borderColor: STUDIO.accentBorder, backgroundColor: STUDIO.accentFill, borderRadius: 10, padding: 8, gap: 5 },
-  choiceTitle: { color: STUDIO.text, fontSize: 12, lineHeight: 16, fontWeight: "900" },
-  choiceMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 15, fontWeight: "700" },
-  choiceRow: { flexDirection: "row", gap: 6 },
-  choiceButton: { flex: 1, minHeight: 38, borderWidth: 1, borderColor: STUDIO.border, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: STUDIO.surface },
-  choiceButtonText: { color: STUDIO.text, fontSize: 12, lineHeight: 16, fontWeight: "900" },
-  priceLine: { flexDirection: "row", alignItems: "center", gap: 6 },
-  priceLabel: { color: STUDIO.faint, fontSize: 10, lineHeight: 14, fontWeight: "900" },
-  priceValue: { color: STUDIO.accentText, fontSize: 12, lineHeight: 16, fontWeight: "900" },
-  promptLine: { gap: 1 },
-  promptLabel: { color: STUDIO.faint, fontSize: 10, lineHeight: 14, fontWeight: "900", letterSpacing: 0.2 },
-  promptText: { color: STUDIO.muted, fontSize: 11, lineHeight: 16, fontWeight: "700" },
-  attempt: { color: STUDIO.faint, fontSize: 10, lineHeight: 14, fontWeight: "700" },
-  actionRail: { flexShrink: 0, justifyContent: "center", gap: 6 },
+  placeholder: { width: 60, height: 60, borderRadius: 12, backgroundColor: STUDIO.surfaceSoft, borderWidth: 1, borderColor: STUDIO.border, alignItems: "center", justifyContent: "center" },
+  details: { flex: 1, minWidth: 0, gap: 4 },
+  name: { color: STUDIO.text, fontSize: 18, lineHeight: 24, fontWeight: "700" },
+  meta: { color: STUDIO.muted, fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  status: { color: STUDIO.muted, fontSize: 14, lineHeight: 20 },
+  choiceBox: { borderTopWidth: 1, borderTopColor: STUDIO.border, paddingTop: 12, gap: 8 },
+  choiceTitle: { color: STUDIO.text, fontSize: 15, lineHeight: 20, fontWeight: "700" },
+  choiceMeta: { color: STUDIO.muted, fontSize: 13, lineHeight: 19 },
+  choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  choiceButton: { flexGrow: 1, flexBasis: 100, minHeight: 48, borderWidth: 1, borderColor: STUDIO.border, borderRadius: 10, alignItems: "center", justifyContent: "center", padding: 10, backgroundColor: STUDIO.surfaceSoft },
+  choiceButtonText: { color: STUDIO.text, fontSize: 15, lineHeight: 20, fontWeight: "700", textAlign: "center" },
+  priceLine: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  priceLabel: { color: STUDIO.muted, fontSize: 13, fontWeight: "600" },
+  priceValue: { color: STUDIO.accentText, fontSize: 16, lineHeight: 22, fontWeight: "700" },
+  promptLine: { gap: 4 },
+  promptLabel: { color: STUDIO.muted, fontSize: 13, fontWeight: "600" },
+  promptText: { color: STUDIO.muted, fontSize: 14, lineHeight: 20 },
+  attempt: { color: STUDIO.muted, fontSize: 12, lineHeight: 18 },
+  actionRail: { width: "100%", gap: 8 },
+  reuseAction: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: STUDIO.border, backgroundColor: STUDIO.surfaceSoft },
+  reuseCopy: { flex: 1, minWidth: 0, gap: 3 },
+  reuseTitle: { color: STUDIO.text, fontSize: 14, fontWeight: "700" },
+  reuseMeta: { color: STUDIO.muted, fontSize: 12, lineHeight: 17 },
+  disabled: { opacity: 0.42 },
   footerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, paddingHorizontal: 2 },
   footerTitle: { color: STUDIO.text, fontSize: 12, lineHeight: 16, fontWeight: "900" },
   footerMeta: { color: STUDIO.muted, fontSize: 11, lineHeight: 15, fontWeight: "800" },

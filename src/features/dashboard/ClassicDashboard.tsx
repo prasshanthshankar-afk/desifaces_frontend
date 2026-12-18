@@ -29,7 +29,7 @@ import SpendingSummaryCard from "../../components/pricing/SpendingSummaryCard"; 
 import FaceCard from "./carousels/FaceCard";
 
 const DF = {
-  bg: "#090B10",
+  bg: "#080808",
   surface: "rgba(255,255,255,0.05)",
   surface2: "rgba(255,255,255,0.07)",
   text: "rgba(255,255,255,0.94)",
@@ -954,7 +954,19 @@ function buildRunwayDisplay(data: any, snapshot: any) {
   };
 }
 
-function DashboardConversationShortcut(){return <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{borderWidth:1,borderColor:DF.border,borderRadius:14,padding:14,marginVertical:8}}><Text style={{color:DF.text,fontSize:15,fontWeight:"800"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:12,marginTop:4}}>Create group-photo and multi-person conversations</Text></Pressable>;}
+function DashboardConversationShortcut({ onCreator }: { onCreator: () => void }) {
+  return <View style={{gap:10, marginBottom:16}}>
+    <Text style={{color:DF.textStrong,fontSize:22,fontWeight:"700"}}>Create something</Text>
+    <Pressable accessibilityRole="button" onPress={onCreator} style={{backgroundColor:"#D4AF60",borderRadius:16,padding:16,flexDirection:"row",alignItems:"center",gap:12,minHeight:72}}>
+      <Ionicons name="sparkles-outline" color="#101010" size={26} />
+      <View style={{flex:1,minWidth:0}}><Text style={{color:"#101010",fontSize:17,fontWeight:"700"}}>Creator Studio</Text><Text style={{color:"#292114",fontSize:13,marginTop:3}}>Create images, audio and video</Text></View><Ionicons name="chevron-forward" size={20} color="#101010" />
+    </Pressable>
+    <Pressable accessibilityRole="button" onPress={()=>router.push("/(tabs)/conversation" as any)} style={{backgroundColor:"#191919",borderWidth:1,borderColor:DF.border,borderRadius:16,padding:16,flexDirection:"row",alignItems:"center",gap:12,minHeight:72}}>
+      <Ionicons name="people-outline" color={DF.gold} size={26} />
+      <View style={{flex:1,minWidth:0}}><Text style={{color:DF.text,fontSize:17,fontWeight:"700"}}>Conversation Studio</Text><Text style={{color:DF.textSoft,fontSize:13,marginTop:3}}>Create group-photo and multi-person conversations</Text></View><Ionicons name="chevron-forward" size={20} color={DF.gold} />
+    </Pressable>
+  </View>;
+}
 function buildLibrarySummary(library: DashboardLibraryResponse | null | undefined) {
   const items = Array.isArray(library?.items) ? library?.items ?? [] : [];
   const faces = items.filter((item) => item?.studio === "face" && savedWorkCategory(item)!=="group-photos");
@@ -1305,6 +1317,8 @@ export default function ClassicDashboard({
           </View>
         ) : null}
 
+        <DashboardConversationShortcut onCreator={goFace} />
+
         <View style={styles.gaugeRow}>
           <GaugeAnalog
             title="Faces"
@@ -1410,13 +1424,11 @@ export default function ClassicDashboard({
             <Pressable onPress={goPricing} style={styles.actionPrimary}>
               <Text style={styles.actionPrimaryText}>Plan</Text>
             </Pressable>
-            <Pressable onPress={goFace} style={styles.actionSecondary}>
-              <Text style={styles.actionSecondaryText}>Creator Studio</Text>
-            </Pressable>
+
           </View>
         </View>
 
-        <DashboardConversationShortcut/>
+
         <SpendingSummaryCard token={token} />
 
         <View style={styles.savedWorkCard}>
@@ -1630,7 +1642,8 @@ const styles = StyleSheet.create({
 
   gaugeRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "space-around",
+    flexWrap: "wrap",
     alignItems: "flex-start",
   },
 
@@ -1696,8 +1709,8 @@ const styles = StyleSheet.create({
   actionPrimary: {
     flex: 1,
     minWidth: 86,
-    height: 36,
-    borderRadius: 18,
+    minHeight: 44,
+    borderRadius: 14,
     backgroundColor: DF.gold,
     alignItems: "center",
     justifyContent: "center",
@@ -1710,8 +1723,8 @@ const styles = StyleSheet.create({
   },
   actionSecondary: {
     minWidth: 110,
-    height: 36,
-    borderRadius: 18,
+    minHeight: 44,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: DF.line,
     backgroundColor: DF.surface2,

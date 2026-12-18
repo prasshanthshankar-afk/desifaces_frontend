@@ -21,11 +21,11 @@ export function NotificationBell() {
     <Pressable
       style={styles.button}
       onPress={() => router.push("/notifications" as any)}
-      hitSlop={8}
+      hitSlop={0}
       accessibilityRole="button"
       accessibilityLabel="Notifications"
     >
-      <Ionicons name="notifications-outline" size={16} color="#F5E9D0" />
+      <Ionicons name="notifications-outline" size={21} color="#F5E9D0" />
       {unread > 0 ? (
         <View style={styles.badge}>
           <Text style={styles.badgeText}>{unread > 99 ? "99+" : unread}</Text>
@@ -37,16 +37,16 @@ export function NotificationBell() {
 
 const styles = StyleSheet.create({
   button: {
-    minWidth: 18,
-    minHeight: 18,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   badge: {
     position: "absolute",
-    top: -6,
-    right: -10,
+    top: 2,
+    right: 0,
     minWidth: 15,
     height: 15,
     borderRadius: 999,

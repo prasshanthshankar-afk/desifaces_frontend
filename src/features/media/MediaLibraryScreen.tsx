@@ -956,13 +956,13 @@ export default function MediaLibraryScreen() {
 
       return (
         <View style={[styles.rowCard, active ? styles.rowCardActive : null]}>
+          <View style={styles.assetOverview}>
           <LibraryThumbnail item={item} onPress={() => void openItem(item)} />
-
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle} numberOfLines={1}>
+            <Text style={styles.rowTitle}>
               {cleanParam(item?.title) || (isAudio ? "Audio" : isVideo ? "Fusion video" : "Face")}
             </Text>
-            <Text style={styles.rowSubtitle} numberOfLines={2}>
+            <Text style={styles.rowSubtitle}>
               {itemSubtitle(item)}
             </Text>
 
@@ -987,6 +987,8 @@ export default function MediaLibraryScreen() {
               )}
             </View>
 
+          </View>
+          </View>
             <View style={styles.rowActions}>
               <Pressable onPress={() => void openItem(item)} style={styles.secondaryBtn}>
                 <Text style={styles.secondaryBtnText}>{isVideo ? "Preview" : "Open"}</Text>
@@ -997,7 +999,6 @@ export default function MediaLibraryScreen() {
                 </Pressable>
               ) : null}
             </View>
-          </View>
         </View>
       );
     },
@@ -1025,7 +1026,7 @@ export default function MediaLibraryScreen() {
   return (
     <View style={styles.root}>
       <DFHeader
-        subtitle={subtitle}
+        subtitle={title}
         planLabel={planLabel}
         usageLabel={usageLabel}
         onMenuPress={() => router.back()}
@@ -1132,8 +1133,8 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: 14,
-    paddingTop: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 16,
   },
   heroCard: {
@@ -1163,6 +1164,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterPill: {
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: 999,
     borderWidth: 1,
     borderColor: DF.line,
@@ -1234,11 +1237,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: DF.line,
     backgroundColor: DF.surface,
-    padding: 10,
-    flexDirection: "row",
-    gap: 12,
+    padding: 14,
+    gap: 10,
     marginBottom: 10,
   },
+  assetOverview: { flexDirection: "row", gap: 12, alignItems: "flex-start" },
   rowCardActive: {
     borderColor: DF.gold,
     backgroundColor: DF.goldSoft,
@@ -1325,12 +1328,13 @@ const styles = StyleSheet.create({
   },
   rowActions: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
-    marginTop: 10,
   },
   secondaryBtn: {
-    flex: 1,
-    minHeight: 38,
+    flexGrow: 1,
+    flexBasis: 120,
+    minHeight: 48,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: DF.line,
@@ -1345,8 +1349,9 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   primaryBtn: {
-    flex: 1,
-    minHeight: 38,
+    flexGrow: 1,
+    flexBasis: 120,
+    minHeight: 48,
     borderRadius: 12,
     backgroundColor: DF.gold,
     alignItems: "center",
