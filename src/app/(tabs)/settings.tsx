@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import DFHeader from "../../core/ui/DFHeader";
 import { DF } from "../../core/theme/colors";
 import { DF_IS_DEV } from "../../core/config/env";
+import { nativeUiRevision } from "../../core/diagnostics/nativeUiRevision";
 import { useAuth } from "../../core/auth/AuthContext";
 import { useAccountPricingSnapshot } from "../../core/pricing/useAccountPricingSnapshot";
 
@@ -224,6 +225,7 @@ const entitlementSource =
               value={DF_IS_DEV ? "Development" : "Production"}
               helper="Use this to quickly confirm which environment the mobile app is pointed at."
             />
+            {nativeUiRevision ? <Row label="Active DEV UI revision" value={nativeUiRevision.slice(0, 12)} helper="Revision loaded by the native runtime." /> : null}
             <Row
               label="About"
               value="desifaces.ai Mobile"

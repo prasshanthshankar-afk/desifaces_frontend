@@ -77,3 +77,25 @@ reuse, Piku contextual response, native playback, download/share and sandbox
 IAP using the correct store identity. Signed release builds remain gated on
 device acceptance, backend parity and store signing. No production deployment
 is performed by this UI candidate.
+
+## Verify the running iOS simulator source (2026-12-18)
+
+A screenshot after the initial upgrade showed the original Face cohort and
+header, including strings that exist in the old parity source but not in the
+UI candidate. A successful build alone therefore does not prove that the
+development client loaded the intended JavaScript bundle.
+
+After installing the DEV native app once, use
+`node scripts/launch-native-ui-simulator.mjs <expected-commit-sha> [simulator-udid]`.
+This launches local Metro on a new port, clears its transform cache, verifies
+its reported project root against the exact clean checkout, and opens the
+DEV app via its explicit URL scheme and manifest URL. It does not uninstall
+the app, wipe the simulator, change dependencies, or change API settings.
+The actual runtime exposes an injected revision in Settings and logs
+`DF_NATIVE_UI_ACTIVE=<sha>` when the root mounts and
+`DF_NATIVE_CAST_LAYOUT_ACTIVE=<sha>` when the new Face workspace loads.
+No revision display is included in production UI.
+
+Use `node --test scripts/test-native-ui-launcher.mjs` to verify the URL, source
+root guard, and simulator selection. Device acceptance remains separate from
+the source and launcher checks.

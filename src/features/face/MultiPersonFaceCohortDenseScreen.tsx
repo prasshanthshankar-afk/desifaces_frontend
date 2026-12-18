@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { nativeUiRevision } from "../../core/diagnostics/nativeUiRevision";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -120,6 +121,11 @@ export default function MultiPersonFaceCohortDenseScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
+
+  const castLoaded = Boolean(workflow);
+  useEffect(() => {
+    if (nativeUiRevision && castLoaded) console.log("DF_NATIVE_CAST_LAYOUT_ACTIVE=" + nativeUiRevision);
+  }, [castLoaded]);
 
   useEffect(() => {
     mounted.current = true;
