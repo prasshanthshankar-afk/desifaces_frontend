@@ -53,12 +53,10 @@
     "expo-system-ui": "~55.0.22",
     "expo-video": "~55.0.21",
     "expo-web-browser": "~55.0.20",
-    "i18next": "^25.8.0",
     "js-tokens": "^10.0.0",
     "lottie-react": "^2.4.1",
     "react": "19.2.0",
     "react-dom": "19.2.0",
-    "react-i18next": "^16.5.3",
     "react-native": "0.83.10",
     "react-native-gesture-handler": "~2.30.0",
     "react-native-reanimated": "4.2.1",
@@ -67,7 +65,8 @@
     "react-native-svg": "15.15.3",
     "react-native-web": "~0.21.0",
     "react-native-worklets": "0.7.4",
-    "tamagui": "^1.135.4"
+    "tamagui": "^1.135.4",
+    "decode-uri-component": "file:./vendor/decode-uri-component-compat"
   },
   "devDependencies": {
     "@babel/plugin-proposal-export-namespace-from": "^7.18.9",
@@ -78,7 +77,8 @@
     "babel-preset-expo": "^55.0.22",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~55.0.0",
-    "typescript": "~5.9.2"
+    "typescript": "~5.9.2",
+    "glob": "file:./vendor/glob-legacy-compat"
   },
   "expo": {
     "doctor": {
@@ -100,6 +100,26 @@
       "expo-glass-effect": "file:./vendor/expo-glass-effect"
     },
     "react-native-reanimated": "4.2.1",
-    "react-native-worklets": "0.7.4"
+    "react-native-worklets": "0.7.4",
+    "brace-expansion@1": "1.1.21",
+    "brace-expansion@2": "2.1.7",
+    "brace-expansion@5": "5.0.12",
+    "semver@6": "6.3.2",
+    "semver@7": "7.8.6",
+    "ws@7": "7.5.14",
+    "ws@8": "8.23.0",
+    "cross-spawn@7": "7.1.1",
+    "fast-uri@3": "3.1.9",
+    "node-forge@1": "1.4.4",
+    "shell-quote@1": "1.11.0",
+    "source-map-js@1": "1.2.2",
+    "terser@5": "5.51.3",
+    "uuid@7": "11.1.1",
+    "image-size@1": "2.0.3",
+    "zod@3": "4.6.6",
+    "minimatch@10": "11.0.17",
+    "css-what@6": "8.1.0",
+    "decode-uri-component": "$decode-uri-component",
+    "glob": "$glob"
   }
 }

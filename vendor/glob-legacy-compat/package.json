@@ -1,0 +1,7 @@
+{
+  "name": "@desifaces/glob-legacy-compat",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "dependencies": { "glob-secure": "npm:glob@15.0.8" }
+}
