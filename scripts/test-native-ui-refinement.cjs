@@ -72,7 +72,11 @@ test('workflow layout retains every priced, approval, reuse and revision action,
 test('platform and protected backend-facing modules unchanged from parity baseline', () => {
   const changes = cp.execFileSync('git',['diff','--name-only',BASE],{cwd:root,encoding:'utf8'}).trim().split('\n');
   const protectedPattern=/^(app\.config\.ts|eas\.json|src\/core\/(api|auth|config|payments|pricing)\/|src\/features\/[^/]+\/api\/|src\/features\/pricing\/|src\/app\/pricing\/)/;
-  assert.deepEqual(changes.filter(file=>protectedPattern.test(file)),[]);
+  // The dedicated TestFlight profile and DEV-only build provenance are checked
+  // by test-native-testflight.cjs, including exact production configuration parity.
+  const allowedBuildFiles = new Set(['app.config.ts','eas.json']);
+  assert.deepEqual(changes.filter(file=>protectedPattern.test(file) && !allowedBuildFiles.has(file)),[]);
+  require('./test-native-testflight.cjs').verifyBuildIsolation();
 });
 function loadTS(file) {
   const code=ts.transpileModule(read(file), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;

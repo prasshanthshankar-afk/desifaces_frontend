@@ -79,7 +79,8 @@
       "environment": "development",
       "distribution": "store",
       "ios": {
-        "distribution": "store"
+        "distribution": "store",
+        "buildConfiguration": "Release"
       },
       "env": {
         "EXPO_PUBLIC_API_BASE_URL": "https://dev-api.desifaces.ai",
@@ -95,8 +96,11 @@
         "EXPO_PUBLIC_ASSISTANT_BASE_URL": "https://dev-api.desifaces.ai/assistant",
         "EXPO_PUBLIC_FUSION_EXTENSION_BASE_URL": "https://dev-api.desifaces.ai/fusion-extension",
         "EXPO_PUBLIC_BILLING_RETURN_URL_BASE": "https://dev-app.desifaces.ai/app/billing",
-        "EXPO_PUBLIC_DF_ENV": "development"
-      }
+        "EXPO_PUBLIC_DF_ENV": "development",
+        "DF_TESTFLIGHT_INTERNAL": "1",
+        "EXPO_NO_DOTENV": "1"
+      },
+      "developmentClient": false
     }
   },
   "submit": {
@@ -111,6 +115,12 @@
         "ascAppId": "6770987492"
       }
     },
-    "development-testflight": {}
+    "development-testflight": {
+      "ios": {
+        "appleId": "prashanth@desifaces.ai",
+        "appleTeamId": "9GZ97FB9SW",
+        "ascAppId": "6770987492"
+      }
+    }
   }
 }

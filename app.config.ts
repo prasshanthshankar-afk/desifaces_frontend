@@ -19,8 +19,29 @@ if (localDev && process.env.EXPO_PUBLIC_DF_ENV !== "development") {
   throw new Error("Development native identity requires development endpoints.");
 }
 
+// A store-signed, standalone DEV build uses the existing App Store app identity.
+const testFlightDev = process.env.DF_TESTFLIGHT_INTERNAL === "1";
+let testFlightRevision: string | undefined;
+if (testFlightDev) {
+  if (localDev || process.env.EXPO_PUBLIC_DF_ENV !== "development") {
+    throw new Error("DEV TestFlight requires development endpoints and the store app identity.");
+  }
+  const apiKeys = ["API", "AUTH", "CORE", "FACE", "AUDIO", "VIDEO", "FUSION", "DASHBOARD", "PRICING", "DIRECTOR", "ASSISTANT", "FUSION_EXTENSION"];
+  for (const service of apiKeys) {
+    const url = new URL(process.env["EXPO_PUBLIC_" + service + "_BASE_URL"] || "https://missing.invalid");
+    if (url.origin !== "https://dev-api.desifaces.ai") throw new Error("Invalid DEV TestFlight endpoint: " + service);
+  }
+  const billingUrl = new URL(process.env.EXPO_PUBLIC_BILLING_RETURN_URL_BASE || "https://missing.invalid");
+  if (billingUrl.origin !== "https://dev-app.desifaces.ai") throw new Error("Invalid DEV TestFlight billing return URL.");
+  const revision = process.env.EAS_BUILD_GIT_COMMIT_HASH;
+  if (revision && /^[a-f0-9]{40}$/.test(revision)) testFlightRevision = revision;
+  if (process.env.EAS_BUILD === "true" && !testFlightRevision) {
+    throw new Error("DEV TestFlight cloud build requires an exact Git revision.");
+  }
+}
+
 const config: ExpoConfig = {
-  name: localDev ? "desifaces Dev" : "desifaces.ai",
+  name: localDev || testFlightDev ? "desifaces Dev" : "desifaces.ai",
   slug: "desifaces-mobile",
   scheme: localDev ? "desifaces-dev" : "desifaces",
   version: "2.1.0",
@@ -106,6 +127,7 @@ const config: ExpoConfig = {
   },
 
   extra: {
+    ...(testFlightDev ? { DF_TESTFLIGHT_INTERNAL: true, NATIVE_UI_REVISION: testFlightRevision } : {}),
     DF_ENV: process.env.EXPO_PUBLIC_DF_ENV,
     CORE:
       process.env.EXPO_PUBLIC_CORE_BASE_URL ??
