@@ -12,7 +12,7 @@ if (git(["status","--porcelain"])) throw new Error("The TestFlight source must b
 const profile = "development-testflight";
 const eas = JSON.parse(readFileSync(new URL("../eas.json",import.meta.url),"utf8"));
 const build = eas.build[profile];
-if (build.developmentClient !== false || build.ios.buildConfiguration !== "Release" ||
+if (build.node !== "24.24.0" || build.developmentClient !== false || build.ios.buildConfiguration !== "Release" ||
     build.distribution !== "store" || build.environment !== "development" ||
     build.env.DF_TESTFLIGHT_INTERNAL !== "1" ||
     build.env.EXPO_PUBLIC_DF_ENV !== "development" ||
@@ -35,5 +35,5 @@ run(process.execPath,["--test","scripts/test-native-testflight.cjs","scripts/tes
 console.log("TESTFLIGHT_PREFLIGHT=PASS");
 console.log("Starting the EAS cloud build and TestFlight upload; no local Xcode/Metro.");
 // Explicit submission profile, never select 'latest' or a production submission.
-run("npx",["--yes","eas-cli@18.8.0","build","--platform","ios","--profile",profile,
+run("npx",["--yes","--package=node@24.24.0","--package=eas-cli@18.8.0","--","eas","build","--platform","ios","--profile",profile,
   "--auto-submit-with-profile",profile,"--message","DEV native UI "+expected.slice(0,12),"--no-wait"]);

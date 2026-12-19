@@ -40,3 +40,20 @@ verify the Settings environment and revision. Use the device acceptance checklis
 in native-ui-refinement-20261218.md. This is the real-device gate; automated
 checks and bundling alone do not certify actual UI, generation or sandbox IAP.
 Only after user acceptance should a separate production-profile build be made.
+
+## Cloud dependency installation correction
+
+EAS build 40 used npm 10.9.11, which rejected the certified lockfile due
+to image-size/uuid/queue resolution. A broad npm 10 lock repair replaces
+security-overridden dependencies, introducing new audit findings. Do not
+regenerate the lockfile or run npm audit fix. The DEV TestFlight profile
+now pins Node 24.24.0 (bundled npm 11.21.3), the exact toolchain that
+successfully clean-installed the existing lock. The pre-install hook
+verifies the actual cloud toolchain and, if necessary, selects the pinned
+npm on that disposable DEV iOS runner before dependency installation.
+Every other build profile is a no-op in that hook.
+
+The dependency lock, dependency declarations, pricing and application
+runtime are unchanged. The EAS log must show TESTFLIGHT_TOOLCHAIN=PASS
+before npm ci; the signed TestFlight build is still the final acceptance
+gate.

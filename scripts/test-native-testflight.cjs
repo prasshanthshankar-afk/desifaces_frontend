@@ -31,6 +31,7 @@ function verifyBuildIsolation() {
   const expected = clone(oldEas);
   const tf = expected.build["development-testflight"];
   tf.developmentClient = false;
+  tf.node = "24.24.0";
   tf.ios.buildConfiguration = "Release";
   tf.env.DF_TESTFLIGHT_INTERNAL = "1";
   tf.env.EXPO_NO_DOTENV = "1";
@@ -80,5 +81,32 @@ if (require.main === module) {
   test("authentication tokens are already isolated by DEV and production environment",()=>{
     assert.match(read("src/core/auth/tokenStore.ts"),/const prefix = DF_IS_DEV \? "dev_" : "";/);
     assert.equal(read("src/core/auth/tokenStore.ts"),old("src/core/auth/tokenStore.ts"));
+  });
+}
+
+if (require.main === module) {
+  const {ensureToolchain} = require("./eas-testflight-toolchain.cjs");
+  const env = {EAS_BUILD_PROFILE:"development-testflight",EAS_BUILD_PLATFORM:"ios",EXPO_PUBLIC_DF_ENV:"development",DF_TESTFLIGHT_INTERNAL:"1"};
+  test("certified lockfile is unchanged and exact DEV cloud Node pinned",()=>{
+    assert.equal(cp.execFileSync("git",["hash-object","package-lock.json"],{cwd:root,encoding:"utf8"}).trim(),"53189511cd606c481f919a9917fe2c960ffbd562");
+    assert.equal(eas.build["development-testflight"].node,"24.24.0");
+    assert.equal(JSON.parse(read("package.json")).scripts["eas-build-pre-install"],"node scripts/eas-testflight-toolchain.cjs");
+  });
+  test("DEV cloud toolchain verifies npm 11, is a no-op in production and rejects wrong Node/environment",()=>{
+    const run = a => {assert.deepEqual(a,["--version"]);return "11.21.3\n";};
+    ensureToolchain({env,nodeVersion:"v24.24.0",run,log:()=>{}});
+    ensureToolchain({env:{EAS_BUILD_PROFILE:"production"},run:()=>{throw Error("production must be a no-op");}});
+    assert.throws(()=>ensureToolchain({env,nodeVersion:"v20.20.0",run}),/Unexpected TestFlight Node/);
+    assert.throws(()=>ensureToolchain({env:{...env,EXPO_PUBLIC_DF_ENV:"production"},nodeVersion:"v24.24.0",run}),/outside the DEV/);
+  });
+  test("DEV cloud toolchain repairs npm only on its disposable runner, then verifies exact version",()=>{
+    let version="10.9.11", installed=false;
+    const run = a => {
+      if (a[0]==="--version") return version;
+      assert.deepEqual(a,["install","--global","npm@11.21.3","--ignore-scripts","--no-audit","--no-fund"]);
+      installed=true;version="11.21.3";
+    };
+    ensureToolchain({env,nodeVersion:"v24.24.0",run,log:()=>{}});
+    assert.ok(installed);
   });
 }

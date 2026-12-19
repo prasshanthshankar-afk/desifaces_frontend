@@ -100,7 +100,8 @@
         "DF_TESTFLIGHT_INTERNAL": "1",
         "EXPO_NO_DOTENV": "1"
       },
-      "developmentClient": false
+      "developmentClient": false,
+      "node": "24.24.0"
     }
   },
   "submit": {

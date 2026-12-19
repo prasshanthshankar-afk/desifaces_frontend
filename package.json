@@ -4,6 +4,7 @@
   "version": "2.1.0",
   "private": true,
   "scripts": {
+    "eas-build-pre-install": "node scripts/eas-testflight-toolchain.cjs",
     "start": "expo start",
     "start:clean": "expo start -c",
     "start:web": "expo start -c --web",
