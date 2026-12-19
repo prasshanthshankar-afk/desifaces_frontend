@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import * as PaymentsApi from "./apiPayments";
+import { resolveApplePurchaseCountryCode } from "./applePurchaseCountry";
 
 export type AppleSubscriptionProductId =
   | "ai.desifaces.pro.monthly"
@@ -780,21 +781,44 @@ async function purchaseAndNormalize(params: {
   return { rawPurchase, normalized };
 }
 
-export async function purchaseAppleCreditsPackAndConfirm(params: {
-  productId: AppleCreditsProductId | string;
+const APPLE_CREDIT_PACK_AMOUNTS: Readonly<Record<AppleCreditsProductId, number>> = {
+  "ai.desifaces.credits.1000": 1000,
+  "ai.desifaces.credits.5000": 5000,
+  "ai.desifaces.credits.15000": 15000,
+};
+
+type AppleCreditConfirmationContext = {
   userId: string;
   countryCode?: string;
   currency?: string;
-}) {
-  const productId = asString(params.productId) as AppleCreditsProductId;
-  if (!productId) throw new Error("Missing Apple credits product id.");
+};
 
-  const { rawPurchase, normalized } = await purchaseAndNormalize({
-    productId,
-    userId: params.userId,
-    kind: "inapp",
-    purchaseKind: "credits",
-  });
+export type AppleCreditRecoveryResult = {
+  recoveredCount: number;
+  recoveredCredits: number;
+  blockedCount: number;
+};
+
+function knownAppleCreditAmount(productId: string): number | undefined {
+  return Object.prototype.hasOwnProperty.call(APPLE_CREDIT_PACK_AMOUNTS, productId)
+    ? APPLE_CREDIT_PACK_AMOUNTS[productId as AppleCreditsProductId]
+    : undefined;
+}
+
+async function confirmAppleCreditTransaction(
+  rawPurchase: any,
+  normalized: AppleIapBackendPayload,
+  productId: string,
+  params: AppleCreditConfirmationContext,
+  expectedCredits: number
+): Promise<PaymentsApi.AppleCreditsConfirmResponse> {
+  if (!normalized.signedTransactionInfo || !normalized.transactionId) {
+    throw new Error("Apple purchase is awaiting confirmation. The transaction details are incomplete; do not purchase again.");
+  }
+  if (normalized.appAccountToken &&
+      normalized.appAccountToken.toLowerCase() !== params.userId.trim().toLowerCase()) {
+    throw new Error("This Apple purchase belongs to a different DesiFaces account. Sign in to that account to recover it.");
+  }
 
   const confirmed = await PaymentsApi.apiConfirmAppleCreditsPurchase({
     appleProductId: productId,
@@ -804,12 +828,83 @@ export async function purchaseAppleCreditsPackAndConfirm(params: {
     environment: normalized.environment,
     appAccountToken: params.userId,
     currency: normalized.currency || params.currency || undefined,
-    countryCode: normalized.countryCode || params.countryCode || undefined,
+    countryCode: resolveApplePurchaseCountryCode(normalized.countryCode, params.countryCode),
     storefront: normalized.storefront || undefined,
   });
 
+  // A positive amount alone does not prove wallet fulfillment. Require the
+  // canonical backend wallet acknowledgement before finishing StoreKit.
+  if (confirmed?.ok !== true ||
+      confirmed.provider !== "apple_iap" ||
+      confirmed.apple_product_id !== productId ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(confirmed.wallet_order_id || "") ||
+      confirmed.granted_credits !== expectedCredits) {
+    throw new Error("Apple purchase is awaiting credit confirmation. Use Recover purchase; do not buy the pack again.");
+  }
+
   await finishAppleTransactionBestEffort(rawPurchase, { isConsumable: true });
   return confirmed;
+}
+
+export async function purchaseAppleCreditsPackAndConfirm(params: AppleCreditConfirmationContext & {
+  productId: AppleCreditsProductId | string;
+  expectedCredits?: number;
+}) {
+  const productId = asString(params.productId);
+  const expectedCredits = params.expectedCredits ?? knownAppleCreditAmount(productId);
+  if (!productId || !expectedCredits || !Number.isSafeInteger(expectedCredits) || expectedCredits <= 0) {
+    throw new Error("Missing or invalid Apple credits product mapping.");
+  }
+
+  const { rawPurchase, normalized } = await purchaseAndNormalize({
+    productId,
+    userId: params.userId,
+    kind: "inapp",
+    purchaseKind: "credits",
+  });
+
+  return confirmAppleCreditTransaction(rawPurchase, normalized, productId, params, expectedCredits);
+}
+
+export async function recoverAppleCreditPurchasesAndConfirm(
+  params: AppleCreditConfirmationContext
+): Promise<AppleCreditRecoveryResult> {
+  const result: AppleCreditRecoveryResult = {
+    recoveredCount: 0, recoveredCredits: 0, blockedCount: 0,
+  };
+  if (!isAppleBillingPlatform()) return result;
+  if (!params.userId.trim()) throw new Error("Sign in to recover an Apple purchase.");
+
+  const iap = requireAppleIapRuntime();
+  await ensureAppleIapConnection(iap);
+  // Only unfinished StoreKit transactions, never purchase history or a new
+  // purchase request. The backend handles replay idempotently.
+  if (typeof iap.getPendingTransactionsIOS !== "function") {
+    throw new Error("Apple purchase recovery is unavailable in this build.");
+  }
+  const purchases = normalizePurchaseArray(await iap.getPendingTransactionsIOS());
+  const seen = new Set<string>();
+  for (const purchase of purchases) {
+    const productId = normalizedProductId(purchase);
+    const expectedCredits = knownAppleCreditAmount(productId);
+    if (!expectedCredits) continue; // subscription restoration is separate
+    const normalized = normalizePurchasedPayload(purchase);
+    if (!normalized.transactionId || !normalized.signedTransactionInfo ||
+        !normalized.appAccountToken ||
+        normalized.appAccountToken.toLowerCase() !== params.userId.trim().toLowerCase() ||
+        purchase?.purchaseState !== "purchased" || purchase?.revocationDateIOS) {
+      result.blockedCount += 1;
+      continue;
+    }
+    if (seen.has(normalized.transactionId)) continue;
+    seen.add(normalized.transactionId);
+    const confirmed = await confirmAppleCreditTransaction(
+      purchase, normalized, productId, params, expectedCredits
+    );
+    result.recoveredCount += 1;
+    result.recoveredCredits += confirmed.granted_credits;
+  }
+  return result;
 }
 
 export async function purchaseAppleSubscriptionAndConfirm(params: {
@@ -839,7 +934,7 @@ export async function purchaseAppleSubscriptionAndConfirm(params: {
     environment: normalized.environment,
     appAccountToken: params.userId,
     currency: normalized.currency || params.currency || undefined,
-    countryCode: normalized.countryCode || params.countryCode || undefined,
+    countryCode: resolveApplePurchaseCountryCode(normalized.countryCode, params.countryCode),
     storefront: normalized.storefront || undefined,
   });
 
@@ -911,7 +1006,7 @@ export async function restoreAppleSubscriptionsAndConfirm(params: {
       environment: normalized.environment,
       appAccountToken: params.userId,
       currency: normalized.currency || params.currency || undefined,
-      countryCode: normalized.countryCode || params.countryCode || undefined,
+      countryCode: resolveApplePurchaseCountryCode(normalized.countryCode, params.countryCode),
       storefront: normalized.storefront || undefined,
     });
 

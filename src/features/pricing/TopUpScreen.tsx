@@ -19,7 +19,7 @@ import { useAuth } from "../../core/auth/AuthContext";
 import * as PaymentsApi from "../../core/payments/apiPayments";
 import { BILLING_QUERY_OPTIONS, refreshBillingQueries } from "../../core/payments/billingQueries";
 import { useResolvedPricingDisplay } from "../../core/pricing/resolvePricingDisplay";
-import { appleCreditsProductIdForPack, purchaseAppleCreditsPackAndConfirm } from "../../core/payments/appleIap";
+import { appleCreditsProductIdForPack, purchaseAppleCreditsPackAndConfirm, recoverAppleCreditPurchasesAndConfirm } from "../../core/payments/appleIap";
 import { googleCreditsProductIdForPack, purchaseGoogleCreditsPackAndConfirm } from "../../core/payments/googlePlayIap";
 import { apiConfirmGoogleCreditsPurchase } from "../../core/payments/paymentRailApi";
 
@@ -205,6 +205,8 @@ function useOptionalGoogleIap() {
 function humanizeTopupError(error: any) {
   const message = String(error?.message || error || "Unable to start top-up.");
 
+  if (Platform.OS === "ios") return message;
+
   if (/cancel|canceled|cancelled/i.test(message)) {
     return "Google Play purchase was canceled.";
   }
@@ -350,6 +352,7 @@ export default function TopUpScreen() {
   const googleProductsRef = useRef<any[]>([]);
 
   const [busyPackCode, setBusyPackCode] = useState<string | null>(null);
+  const appleTopupLock = useRef(false);
   const [errorText, setErrorText] = useState("");
   const [statusText, setStatusText] = useState("");
   const [pendingGoogleTopup, setPendingGoogleTopup] = useState<PendingGoogleTopup | null>(null);
@@ -749,7 +752,47 @@ export default function TopUpScreen() {
     ]
   );
 
+  const recoverAppleTopups = async () => {
+    const result = await recoverAppleCreditPurchasesAndConfirm({
+      userId: currentUserId,
+      countryCode,
+      currency: billingCurrency,
+    });
+    await refreshAfterTopup();
+    if (result.blockedCount) {
+      setErrorText("An unfinished Apple purchase could not be safely matched to this account. Contact support before buying again.");
+    }
+    if (result.recoveredCount) {
+      setStatusText("Existing Apple purchase confirmed. Your credits have been refreshed.");
+    }
+    return result;
+  };
+
+  const recoverAppleTopupsFromButton = async () => {
+    if (appleTopupLock.current) return;
+    appleTopupLock.current = true;
+    setBusyPackCode("__apple_recovery__");
+    setErrorText("");
+    setStatusText("Checking unfinished Apple purchases…");
+    try {
+      const result = await recoverAppleTopups();
+      if (!result.recoveredCount) {
+        setStatusText(result.blockedCount ? "" : "No unfinished Apple credit purchases were found.");
+      }
+    } catch (error) {
+      setStatusText("");
+      setErrorText(humanizeTopupError(error));
+    } finally {
+      appleTopupLock.current = false;
+      setBusyPackCode(null);
+    }
+  };
+
   const startTopup = async (item: PaymentsApi.PaymentTopupCatalogItem) => {
+    if (Platform.OS === "ios") {
+      if (appleTopupLock.current) return;
+      appleTopupLock.current = true;
+    }
     try {
       setBusyPackCode(item.pack_code);
       setErrorText("");
@@ -782,9 +825,18 @@ export default function TopUpScreen() {
           String(raw.apple_product_id || raw.ios_product_id || metadata.apple_product_id || metadata.ios_product_id || "").trim() ||
           appleCreditsProductIdForPack(item.pack_code);
         if (!productId) throw new Error("Apple product mapping was not found for this credit pack.");
+        // Reconcile the previous unfinished transaction before prompting for
+        // another payment. Never open a new sheet after recovering a purchase.
+        setStatusText("Checking unfinished Apple purchases…");
+        const recovered = await recoverAppleTopups();
+        if (recovered.recoveredCount || recovered.blockedCount) {
+          if (!recovered.recoveredCount) setStatusText("");
+          return;
+        }
         setStatusText("Opening Apple purchase sheet…");
         await purchaseAppleCreditsPackAndConfirm({
           productId: productId as any,
+          expectedCredits: item.credits_to_grant,
           userId: currentUserId,
           countryCode,
           currency,
@@ -824,6 +876,7 @@ export default function TopUpScreen() {
       setStatusText("");
       setPendingGoogleTopup(null);
     } finally {
+      if (Platform.OS === "ios") appleTopupLock.current = false;
       if (!pendingGoogleTopup) {
         setBusyPackCode(null);
       }
@@ -902,6 +955,17 @@ export default function TopUpScreen() {
           </View>
         ) : null}
 
+        {Platform.OS === "ios" && currentUserId ? (
+          <Pressable
+            style={[styles.secondaryButton, busyPackCode ? styles.disabled : null]}
+            disabled={!!busyPackCode}
+            onPress={recoverAppleTopupsFromButton}
+            accessibilityRole="button"
+          >
+            <Text style={styles.secondaryButtonText}>Recover unfinished Apple purchase</Text>
+          </Pressable>
+        ) : null}
+
         <Text style={styles.sectionTitle}>Choose a credit pack</Text>
 
         {loading ? (
@@ -957,10 +1021,10 @@ export default function TopUpScreen() {
               <Pressable
                 style={[
                   styles.primaryButton,
-                  (busyPackCode === pack.pack_code || !canTopUp) && styles.disabled,
+                  (busyPackCode === pack.pack_code || (Platform.OS === "ios" && !!busyPackCode) || !canTopUp) && styles.disabled,
                 ]}
                 onPress={() => startTopup(pack)}
-                disabled={busyPackCode === pack.pack_code || !canTopUp}
+                disabled={busyPackCode === pack.pack_code || (Platform.OS === "ios" && !!busyPackCode) || !canTopUp}
               >
                 {busyPackCode === pack.pack_code ? (
                   <ActivityIndicator color="#1B1308" />
@@ -996,7 +1060,7 @@ export default function TopUpScreen() {
 
         {errorText ? (
           <View style={styles.noteCard}>
-            <Text style={styles.noteTitle}>Unable to start top-up</Text>
+            <Text style={styles.noteTitle}>{Platform.OS === "ios" ? "Top-up needs attention" : "Unable to start top-up"}</Text>
             <Text style={styles.noteBody}>{errorText}</Text>
           </View>
         ) : null}
