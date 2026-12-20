@@ -89,3 +89,48 @@ test("concurrent requests are blocked",async()=>{
   await assert.rejects(requestStoreKitSubscription(r.iap,p(9)),/already in progress/);
   assert.equal(await first,good);assert.equal(r.requests(),1);
 });
+
+test("actual subscription service sends verified-candidate JWS to backend before StoreKit finish", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { stripTypeScriptTypes } = await import("node:module");
+  const asModule = source => "data:text/javascript;base64," + Buffer.from(source).toString("base64");
+  const sourceURL = new URL("../src/core/payments/appleIap.ts",import.meta.url);
+  let source = stripTypeScriptTypes(readFileSync(sourceURL,"utf8"));
+  const api = asModule("export const apiConfirmAppleSubscriptionPurchase = params => globalThis.__storekitTestBackend(params);");
+  const native = asModule('export const Platform = { OS: "ios" };');
+  source=source.replace('"react-native"',JSON.stringify(native))
+    .replace('"./apiPayments"',JSON.stringify(api))
+    .replace('"./storeKitSubscription"',JSON.stringify(new URL("../src/core/payments/storeKitSubscription.ts",import.meta.url).href));
+  const service=await import(asModule(source));
+  for (const n of [10,11]) {
+    const params=p(n), good=purchase(params), timeline=[];
+    const r=runtime(()=>good);
+    const mocked={
+      ...r.iap,
+      initConnection:async()=>true,
+      fetchProducts:async()=>[{id:productId}],
+      finishTransaction:async ({purchase,isConsumable})=>{
+        assert.equal(purchase,good); assert.equal(isConsumable,false); timeline.push("finish");
+      },
+    };
+    globalThis.__storekitTestBackend=async req=>{
+      timeline.push("backend");
+      assert.equal(req.signedTransactionInfo,good.purchaseToken);
+      assert.equal(req.appleProductId,productId);
+      assert.equal(req.appAccountToken,params.userId);
+      if(n===11) throw Error("Backend rejected receipt");
+      return {status:"confirmed"};
+    };
+    try {
+      const result=service.purchaseAppleSubscriptionAndConfirm({productId,userId:params.userId,runtime:mocked});
+      if(n===10) {
+        assert.deepEqual(await result,{status:"confirmed"});
+        assert.deepEqual(timeline,["backend","finish"]);
+      } else {
+        await assert.rejects(result,/Backend rejected receipt/);
+        assert.deepEqual(timeline,["backend"]);
+      }
+      assert.equal(r.requests(),1);
+    } finally { delete globalThis.__storekitTestBackend; }
+  }
+});
