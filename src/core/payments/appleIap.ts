@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import * as PaymentsApi from "./apiPayments";
+import { requestStoreKitSubscription } from "./storeKitSubscription";
 
 export type AppleSubscriptionProductId =
   | "ai.desifaces.pro.monthly"
@@ -524,6 +525,18 @@ async function requestApplePurchase(iap: any, params: {
   throw new Error("Installed Apple IAP runtime does not expose a supported purchase API.");
 }
 
+async function withStoreKitDeadline<T>(operation: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), 15_000); }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function purchaseProduct(params: {
   productId: string;
   appAccountToken: string;
@@ -532,6 +545,22 @@ async function purchaseProduct(params: {
   runtime?: AppleIapHookRuntime;
 }) {
   const iap = params.runtime || requireAppleIapRuntime();
+  if (params.kind === "subs") {
+    // The screen no longer owns a competing useIAP callback waiter.
+    // Explicitly reconnect; another screen may previously have ended the native connection.
+    if (typeof iap.initConnection === "function") {
+      if (await withStoreKitDeadline(Promise.resolve(iap.initConnection()), "Apple App Store connection did not complete.") === false) throw new Error("Apple App Store is not connected.");
+    } else {
+      await withStoreKitDeadline(ensureAppleIapConnection(iap), "Apple App Store connection did not complete.");
+    }
+    const products = await withStoreKitDeadline(fetchProductsWithType(iap, [params.productId], "subs"), "Apple subscription catalog did not load.");
+    if (!products.some(product => normalizedProductId(product) === params.productId)) {
+      throw new Error("The selected Apple subscription product is unavailable.");
+    }
+    return await requestStoreKitSubscription(iap, {
+      productId: params.productId, userId: params.appAccountToken, timeoutMs: params.timeoutMs,
+    });
+  }
   await ensureAppleIapConnection(iap);
   await fetchRequiredProduct(iap, params.productId, params.kind);
 
@@ -611,8 +640,12 @@ async function purchaseProduct(params: {
   }
 }
 
-function normalizePurchasedPayload(raw: any): AppleIapBackendPayload {
-  const signedTransactionInfo = firstNonEmptyString(
+function normalizePurchasedPayload(raw: any, preferCompactJws = false): AppleIapBackendPayload {
+  const signedTransactionInfo = (preferCompactJws ? [
+    raw?.purchaseToken, raw?.signedTransactionInfo, raw?.signedTransactionInfoIOS,
+    raw?.signed_transaction_info, raw?.signedTransactionInfoIos, raw?.transactionInfoIOS,
+    raw?.transactionInfoIos, raw?.jwsRepresentation, raw?.transactionReceipt,
+  ].map(asString).find(value => /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) : undefined) || firstNonEmptyString(
     raw?.signedTransactionInfo,
     raw?.signed_transaction_info,
     raw?.signedTransactionInfoIOS,
@@ -751,7 +784,7 @@ async function purchaseAndNormalize(params: {
     kind: params.kind,
     runtime: params.runtime,
   });
-  const normalized = normalizePurchasedPayload(rawPurchase);
+  const normalized = normalizePurchasedPayload(rawPurchase, params.kind === "subs");
   const purchaseProductId = normalizedProductId(rawPurchase);
 
   console.log("DF_APPLE_IAP_PURCHASE_RECEIVED", {
