@@ -75,7 +75,19 @@ test('platform and protected backend-facing modules unchanged from parity baseli
   // The dedicated TestFlight profile and DEV-only build provenance are checked
   // by test-native-testflight.cjs, including exact production configuration parity.
   const allowedBuildFiles = new Set(['app.config.ts','eas.json']);
+  // Only the exact reviewed StoreKit timeout candidate is permitted in this DEV
+  // release. Every other payment/backend-facing file remains protected.
+  const storeKitCandidate = {
+    'src/core/payments/appleIap.ts': 'b0dc9c276e113131cc32b1433834954c1797e17a',
+    'src/app/pricing/upgrade-confirm.tsx': 'e8d5e9890314b9444a93ba30b3b53344f2fc93bf',
+    'src/core/payments/storeKitSubscription.ts': '29f700daaad11c1909ed4c1f40c5aae4860c8ea8'
+  };
+  for (const [file, blob] of Object.entries(storeKitCandidate)) {
+    assert.equal(cp.execFileSync('git',['hash-object',file],{cwd:root,encoding:'utf8'}).trim(),blob,file);
+    allowedBuildFiles.add(file);
+  }
   assert.deepEqual(changes.filter(file=>protectedPattern.test(file) && !allowedBuildFiles.has(file)),[]);
+
   require('./test-native-testflight.cjs').verifyBuildIsolation();
 });
 function loadTS(file) {
