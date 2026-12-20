@@ -4,7 +4,16 @@ import { requestStoreKitSubscription } from "../src/core/payments/storeKitSubscr
 
 const productId="ai.desifaces.pro.monthly";
 const account = n => "00000000-0000-4000-8000-"+String(n).padStart(12,"0");
-const p = n => ({productId,userId:account(n),timeoutMs:30,recoveryMs:10});
+// Normal success cases must not depend on a millisecond-scale wall-clock
+// race on a busy CI runner. Only tests explicitly exercising the timeout
+// use a short timeout, and those never schedule competing success timers.
+const p = n => ({productId,userId:account(n),timeoutMs:10000,recoveryMs:5000});
+const timeoutParams = n => ({...p(n),timeoutMs:30});
+function deferred() {
+  let resolve;
+  const promise = new Promise(r => {resolve=r;});
+  return {promise,resolve};
+}
 function purchase(params, changes={}) {
   const data={productId:params.productId,appAccountToken:params.userId,expiresDate:Date.now()+600000,...changes};
   return {productId:data.productId,purchaseToken:"eyJhbGciOiJFUzI1NiJ9."+Buffer.from(JSON.stringify(data)).toString("base64url")+".fixture"};
@@ -27,8 +36,18 @@ function runtime(action, pending=()=>[]) {
 }
 test("dispatch acknowledgement is not a purchase; wait for matching signed event",async()=>{
   const params=p(1),good=purchase(params);
-  const r=runtime(({update})=>{setTimeout(()=>update(good),5);return null;});
-  assert.equal(await requestStoreKitSubscription(r.iap,params),good);
+  const dispatched=deferred();
+  const r=runtime(callbacks=>{dispatched.resolve(callbacks);return null;});
+  const pending=requestStoreKitSubscription(r.iap,params);
+  let settled=false;
+  void pending.then(()=>{settled=true;},()=>{settled=true;});
+  const {update}=await dispatched.promise;
+  // Give the dispatch acknowledgement's promise continuation a full turn.
+  // A null/dispatch-only response must not resolve the purchase.
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(settled,false);
+  update(good);
+  assert.equal(await pending,good);
   assert.equal(r.requests(),1);assert.equal(r.removed(),2);
 });
 test("accept valid signed direct result even if event is absent",async()=>{
@@ -44,7 +63,7 @@ test("ignore wrong product, wrong account, pending state, expired receipt and du
     update(purchase(params,{appAccountToken:account(90)}));
     update({...good,purchaseState:"pending"});
     update(purchase(params,{expiresDate:Date.now()-1000}));
-    setTimeout(()=>{update(good);update(good)},3);
+    queueMicrotask(()=>{update(good);update(good)});
     return {ok:true};
   });
   assert.equal(await requestStoreKitSubscription(r.iap,params),good);
@@ -57,14 +76,14 @@ test("recover unfinished purchase before any store request",async()=>{
   assert.equal(r.requests(),0);
 });
 test("timeout recovers late signed transaction without dispatching twice",async()=>{
-  const params=p(5),good=purchase(params);
+  const params=timeoutParams(5),good=purchase(params);
   let calls=0;
   const r=runtime(()=>null,()=> ++calls===1 ? [] : [good]);
   assert.equal(await requestStoreKitSubscription(r.iap,params),good);
   assert.equal(r.requests(),1);assert.equal(r.removed(),2);
 });
 test("unresolved timeout does not relaunch purchase; later recovery succeeds",async()=>{
-  const params=p(6),good=purchase(params);
+  const params=timeoutParams(6),good=purchase(params);
   let ready=false;
   const r=runtime(()=>null,()=>ready?[good]:[]);
   await assert.rejects(requestStoreKitSubscription(r.iap,params),/has not confirmed/);
@@ -84,9 +103,12 @@ test("user cancellation cleans listeners and permits an intentional retry",async
 });
 test("concurrent requests are blocked",async()=>{
   const params=p(8),good=purchase(params);
-  const r=runtime(({update})=>{setTimeout(()=>update(good),5);return null;});
+  const dispatched=deferred();
+  const r=runtime(callbacks=>{dispatched.resolve(callbacks);return null;});
   const first=requestStoreKitSubscription(r.iap,params);
+  const {update}=await dispatched.promise;
   await assert.rejects(requestStoreKitSubscription(r.iap,p(9)),/already in progress/);
+  update(good);
   assert.equal(await first,good);assert.equal(r.requests(),1);
 });
 
