@@ -31,7 +31,7 @@ function run(command,args) {
   if(result.status!==0) process.exit(result.status??1);
 }
 console.log("TESTFLIGHT_GIT_SHA="+expected+"\nTESTFLIGHT_PROFILE="+profile+"\nTESTFLIGHT_TARGET=DEV / internal testing\nTESTFLIGHT_ASC_APP_ID=6770987492");
-run(process.execPath,["--test","scripts/test-native-testflight.cjs","scripts/test-native-ui-refinement.cjs","scripts/test-december-native-parity.mjs"]);
+run(process.execPath,["--test","scripts/test-native-testflight.cjs","scripts/test-native-ui-refinement.cjs","scripts/test-december-native-parity.mjs","scripts/test-storekit-subscription.mjs"]);
 console.log("TESTFLIGHT_PREFLIGHT=PASS");
 console.log("Starting the EAS cloud build and TestFlight upload; no local Xcode/Metro.");
 // Explicit submission profile, never select 'latest' or a production submission.
