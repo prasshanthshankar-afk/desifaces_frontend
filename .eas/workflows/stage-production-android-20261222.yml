@@ -1,0 +1,40 @@
+name: Stage exact production Android build 34
+on:
+  push:
+    branches: ['candidate/store-submit-android-20261222']
+defaults:
+  tools:
+    node: '24.24.0'
+jobs:
+  wait_for_signed_android_34:
+    name: Wait for exact successful signed production AAB
+    type: get-build
+    params:
+      platform: android
+      profile: production-staged
+      distribution: store
+      app_identifier: ai.desifaces.app
+      app_build_version: '34'
+      app_version: '2.1.0'
+      git_commit_hash: '6560107e2298df7515890080f8189c58173b79a9'
+      wait_for_in_progress: true
+  stage_android_34:
+    name: Upload Android 34 to Google Play internal draft only
+    needs: [wait_for_signed_android_34]
+    if: ${{ needs.wait_for_signed_android_34.outputs.build_id == 'b393fc0a-10a1-4661-b329-636e764dc3d8' }}
+    type: submit
+    params:
+      build_id: 'b393fc0a-10a1-4661-b329-636e764dc3d8'
+      profile: production-staged
+    hooks:
+      before_install_node_modules:
+        - name: Verify draft-only target and pin qualified toolchain
+          run: |
+            set -eu
+            test "$(node --version)" = 'v24.24.0'
+            if [ "$(npm --version)" != '11.21.3' ]; then
+              npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
+            fi
+            test "$(npm --version)" = '11.21.3'
+            node -e 'const a=require("./eas.json").submit["production-staged"].android; if(a.track!=="internal" || a.releaseStatus!=="draft")process.exit(1)'
+            echo INTERNAL_DRAFT_ONLY_AND_SUBMISSION_TOOLCHAIN=PASS
