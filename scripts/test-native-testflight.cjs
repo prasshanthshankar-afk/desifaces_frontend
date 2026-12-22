@@ -42,7 +42,17 @@ function verifyBuildIsolation() {
   androidDev.android = {buildType:"app-bundle",image:"ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"};
   expected.build["development-play-internal"] = androidDev;
   expected.submit["development-play-internal"] = {android:{track:"internal",releaseStatus:"draft"}};
+  const staged = clone(expected.build.production);
+  staged.node = "24.24.0";
+  staged.distribution = "store";
+  staged.developmentClient = false;
+  staged.ios.buildConfiguration = "Release";
+  staged.android = clone(androidDev.android);
+  Object.assign(staged.env,{EXPO_NO_DOTENV:"1",DF_TESTFLIGHT_INTERNAL:"0",DF_NATIVE_VARIANT:"production"});
+  expected.build["production-staged"] = staged;
+  expected.submit["production-staged"] = {ios:clone(expected.submit.production.ios),android:{track:"internal",releaseStatus:"draft"}};
   assert.deepEqual(eas,expected);
+  assert.deepEqual(config("production-staged"),config("production"));
 
   // Evaluate the entire generated app config, including bundle IDs, plugins,
   // EAS project ID, API endpoints and permissions, not just individual keys.

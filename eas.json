@@ -132,6 +132,40 @@
         "buildType": "app-bundle",
         "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
       }
+    },
+    "production-staged": {
+      "autoIncrement": true,
+      "environment": "production",
+      "ios": {
+        "distribution": "store",
+        "buildConfiguration": "Release"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.desifaces.ai",
+        "EXPO_PUBLIC_AUTH_BASE_URL": "https://api.desifaces.ai",
+        "EXPO_PUBLIC_CORE_BASE_URL": "https://api.desifaces.ai/core",
+        "EXPO_PUBLIC_FACE_BASE_URL": "https://api.desifaces.ai/face",
+        "EXPO_PUBLIC_AUDIO_BASE_URL": "https://api.desifaces.ai/audio",
+        "EXPO_PUBLIC_VIDEO_BASE_URL": "https://api.desifaces.ai/video",
+        "EXPO_PUBLIC_FUSION_BASE_URL": "https://api.desifaces.ai/video",
+        "EXPO_PUBLIC_DASHBOARD_BASE_URL": "https://api.desifaces.ai/dashboard",
+        "EXPO_PUBLIC_PRICING_BASE_URL": "https://api.desifaces.ai/pricing",
+        "EXPO_PUBLIC_DIRECTOR_BASE_URL": "https://api.desifaces.ai/director",
+        "EXPO_PUBLIC_ASSISTANT_BASE_URL": "https://api.desifaces.ai/assistant",
+        "EXPO_PUBLIC_FUSION_EXTENSION_BASE_URL": "https://api.desifaces.ai/fusion-extension",
+        "EXPO_PUBLIC_BILLING_RETURN_URL_BASE": "https://web.desifaces.ai/app/billing",
+        "EXPO_PUBLIC_DF_ENV": "production",
+        "EXPO_NO_DOTENV": "1",
+        "DF_TESTFLIGHT_INTERNAL": "0",
+        "DF_NATIVE_VARIANT": "production"
+      },
+      "node": "24.24.0",
+      "distribution": "store",
+      "developmentClient": false,
+      "android": {
+        "buildType": "app-bundle",
+        "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
+      }
     }
   },
   "submit": {
@@ -154,6 +188,17 @@
       }
     },
     "development-play-internal": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    },
+    "production-staged": {
+      "ios": {
+        "appleId": "prashanth@desifaces.ai",
+        "appleTeamId": "9GZ97FB9SW",
+        "ascAppId": "6770987492"
+      },
       "android": {
         "track": "internal",
         "releaseStatus": "draft"

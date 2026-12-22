@@ -9,12 +9,39 @@ function ensureToolchain({
   run = (args, stdio) => execFileSync("npm", args, { encoding: "utf8", stdio }),
   log = console.log,
 } = {}) {
-  // All other build profiles, including production, are deliberately no-ops.
+  // Production staging must use the exact approved production endpoints.
+  const staged = env.EAS_BUILD_PROFILE === "production-staged";
+  if (staged) {
+    if (!["ios", "android"].includes(env.EAS_BUILD_PLATFORM)) throw new Error("Invalid staged platform.");
+    const required = {
+      "EXPO_PUBLIC_API_BASE_URL": "https://api.desifaces.ai",
+      "EXPO_PUBLIC_AUTH_BASE_URL": "https://api.desifaces.ai",
+      "EXPO_PUBLIC_CORE_BASE_URL": "https://api.desifaces.ai/core",
+      "EXPO_PUBLIC_FACE_BASE_URL": "https://api.desifaces.ai/face",
+      "EXPO_PUBLIC_AUDIO_BASE_URL": "https://api.desifaces.ai/audio",
+      "EXPO_PUBLIC_VIDEO_BASE_URL": "https://api.desifaces.ai/video",
+      "EXPO_PUBLIC_FUSION_BASE_URL": "https://api.desifaces.ai/video",
+      "EXPO_PUBLIC_DASHBOARD_BASE_URL": "https://api.desifaces.ai/dashboard",
+      "EXPO_PUBLIC_PRICING_BASE_URL": "https://api.desifaces.ai/pricing",
+      "EXPO_PUBLIC_DIRECTOR_BASE_URL": "https://api.desifaces.ai/director",
+      "EXPO_PUBLIC_ASSISTANT_BASE_URL": "https://api.desifaces.ai/assistant",
+      "EXPO_PUBLIC_FUSION_EXTENSION_BASE_URL": "https://api.desifaces.ai/fusion-extension",
+      "EXPO_PUBLIC_BILLING_RETURN_URL_BASE": "https://web.desifaces.ai/app/billing",
+      "EXPO_PUBLIC_DF_ENV": "production",
+      "EXPO_NO_DOTENV": "1",
+      "DF_TESTFLIGHT_INTERNAL": "0",
+      "DF_NATIVE_VARIANT": "production"
+    };
+    for (const [key, value] of Object.entries(required)) {
+      if (env[key] !== value) throw new Error("Invalid staged production setting: " + key);
+    }
+  }
+  // All other build profiles, including original production, remain no-ops.
   const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal";
-  if (!androidDev && env.EAS_BUILD_PROFILE !== "development-testflight") return;
-  if (env.EAS_BUILD_PLATFORM !== (androidDev ? "android" : "ios") ||
+  if (!staged && !androidDev && env.EAS_BUILD_PROFILE !== "development-testflight") return;
+  if (!staged && (env.EAS_BUILD_PLATFORM !== (androidDev ? "android" : "ios") ||
       (androidDev && (env.DF_NATIVE_VARIANT !== "production" || env.EXPO_NO_DOTENV !== "1")) || env.EXPO_PUBLIC_DF_ENV !== "development" ||
-      env.DF_TESTFLIGHT_INTERNAL !== "1") {
+      env.DF_TESTFLIGHT_INTERNAL !== "1")) {
     throw new Error("Refusing to modify the toolchain outside the DEV store testing build.");
   }
   if (nodeVersion !== NODE) throw new Error("Unexpected TestFlight Node version: " + nodeVersion);

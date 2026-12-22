@@ -4,3 +4,8 @@ if (process.env.EAS_BUILD_PROFILE === "development-play-internal") {
   execFileSync(process.execPath, ["--test", "scripts/test-dev-android-profile.cjs", "scripts/test-december-native-parity.mjs", "scripts/test-storekit-subscription.mjs"], {stdio:"inherit"});
   console.log("DEV_ANDROID_STATIC_REGRESSION_GATE=PASS");
 }
+
+if (process.env.EAS_BUILD_PROFILE === "production-staged") {
+  execFileSync(process.execPath, ["--test", "scripts/test-dev-android-profile.cjs", "scripts/test-december-native-parity.mjs", "scripts/test-storekit-subscription.mjs", "scripts/test-production-staged.cjs"], {stdio:"inherit"});
+  console.log("PRODUCTION_STAGED_STATIC_REGRESSION_GATE=PASS");
+}
