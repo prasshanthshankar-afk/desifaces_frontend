@@ -1,0 +1,11 @@
+name: Stage exact production iOS build 46
+on:
+  push:
+    branches: ['candidate/store-submit-ios-20261222']
+jobs:
+  upload_ios_46:
+    name: Upload signed iOS 46 to App Store Connect only
+    type: submit
+    params:
+      build_id: '9dddc15d-2591-4104-a826-b716cd63f4b1'
+      profile: production-staged
