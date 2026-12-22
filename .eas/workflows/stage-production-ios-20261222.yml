@@ -2,6 +2,9 @@ name: Stage exact production iOS build 46
 on:
   push:
     branches: ['candidate/store-submit-ios-20261222']
+defaults:
+  tools:
+    node: '24.24.0'
 jobs:
   upload_ios_46:
     name: Upload signed iOS 46 to App Store Connect only
@@ -9,3 +12,14 @@ jobs:
     params:
       build_id: '9dddc15d-2591-4104-a826-b716cd63f4b1'
       profile: production-staged
+    hooks:
+      before_install_node_modules:
+        - name: Pin the exact qualified dependency installer
+          run: |
+            set -eu
+            test "$(node --version)" = 'v24.24.0'
+            if [ "$(npm --version)" != '11.21.3' ]; then
+              npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
+            fi
+            test "$(npm --version)" = '11.21.3'
+            echo SUBMISSION_TOOLCHAIN_MATCH=PASS
