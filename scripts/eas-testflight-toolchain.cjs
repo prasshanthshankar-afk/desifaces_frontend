@@ -10,10 +10,12 @@ function ensureToolchain({
   log = console.log,
 } = {}) {
   // All other build profiles, including production, are deliberately no-ops.
-  if (env.EAS_BUILD_PROFILE !== "development-testflight") return;
-  if (env.EAS_BUILD_PLATFORM !== "ios" || env.EXPO_PUBLIC_DF_ENV !== "development" ||
+  const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal";
+  if (!androidDev && env.EAS_BUILD_PROFILE !== "development-testflight") return;
+  if (env.EAS_BUILD_PLATFORM !== (androidDev ? "android" : "ios") ||
+      (androidDev && (env.DF_NATIVE_VARIANT !== "production" || env.EXPO_NO_DOTENV !== "1")) || env.EXPO_PUBLIC_DF_ENV !== "development" ||
       env.DF_TESTFLIGHT_INTERNAL !== "1") {
-    throw new Error("Refusing to modify the toolchain outside the DEV iOS TestFlight build.");
+    throw new Error("Refusing to modify the toolchain outside the DEV store testing build.");
   }
   if (nodeVersion !== NODE) throw new Error("Unexpected TestFlight Node version: " + nodeVersion);
   const version = () => String(run(["--version"], ["ignore", "pipe", "inherit"])).trim();

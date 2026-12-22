@@ -5,6 +5,7 @@
   "private": true,
   "scripts": {
     "eas-build-pre-install": "node scripts/eas-testflight-toolchain.cjs",
+    "eas-build-post-install": "node scripts/qualify-dev-android-build.cjs",
     "start": "expo start",
     "start:clean": "expo start -c",
     "start:web": "expo start -c --web",

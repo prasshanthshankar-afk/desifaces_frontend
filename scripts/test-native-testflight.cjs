@@ -36,6 +36,12 @@ function verifyBuildIsolation() {
   tf.env.DF_TESTFLIGHT_INTERNAL = "1";
   tf.env.EXPO_NO_DOTENV = "1";
   expected.submit["development-testflight"] = {ios: clone(oldEas.submit.production.ios)};
+  const androidDev = clone(tf);
+  delete androidDev.ios;
+  androidDev.env.DF_NATIVE_VARIANT = "production";
+  androidDev.android = {buildType:"app-bundle",image:"ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"};
+  expected.build["development-play-internal"] = androidDev;
+  expected.submit["development-play-internal"] = {android:{track:"internal",releaseStatus:"draft"}};
   assert.deepEqual(eas,expected);
 
   // Evaluate the entire generated app config, including bundle IDs, plugins,
