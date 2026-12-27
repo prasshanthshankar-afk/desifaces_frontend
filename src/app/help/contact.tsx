@@ -11,12 +11,13 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMutation } from "@tanstack/react-query";
 import { Ionicons } from "@expo/vector-icons";
 
 import DFHeader from "../../core/ui/DFHeader";
 import { DF } from "../../core/theme/colors";
+import { buildContentReport, isContentReportValid } from "../../core/api/contentReport";
 import {
   createSupportContact,
   type SupportPriority,
@@ -96,6 +97,8 @@ function HelpFooterNav() {
 
 export default function ContactUsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ mode?: string; contentReference?: string; studio?: string }>();
+  const reportMode = params.mode === "report";
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -108,13 +111,14 @@ export default function ContactUsScreen() {
   const [ackSent, setAckSent] = useState<boolean | null>(null);
 
   const valid = useMemo(() => {
+    if (reportMode) return isContentReportValid({ name, email, description: message });
     return (
       name.trim().length >= 2 &&
       email.includes("@") &&
       subject.trim().length >= 4 &&
       message.trim().length >= 10
     );
-  }, [name, email, subject, message]);
+  }, [name, email, subject, message, reportMode]);
 
   const mutation = useMutation({
     mutationFn: createSupportContact,
@@ -122,8 +126,8 @@ export default function ContactUsScreen() {
       setRequestId(data.request_id);
       setAckSent(data.ack_sent);
       Alert.alert(
-        "Support request submitted",
-        data.ack_sent
+        reportMode ? "Report submitted" : "Support request submitted",
+        reportMode ? "Your report has been recorded for support review. Keep the request ID for reference." : data.ack_sent
           ? "Your request was submitted and an acknowledgement email was sent."
           : "Your request was submitted. Email acknowledgement is not available right now, but the support ticket was created successfully."
       );
@@ -134,6 +138,11 @@ export default function ContactUsScreen() {
   });
 
   const onSubmit = () => {
+    if (!valid || mutation.isPending || (reportMode && requestId)) return;
+    if (reportMode) {
+      mutation.mutate(buildContentReport({ name, email, description: message, contentReference: params.contentReference, studio: params.studio }));
+      return;
+    }
     mutation.mutate({
       name: name.trim(),
       email: email.trim(),
@@ -153,7 +162,7 @@ export default function ContactUsScreen() {
   return (
     <View style={styles.screen}>
       <DFHeader
-        subtitle="contact support"
+        subtitle={reportMode ? "report content" : "contact support"}
         onMenuPress={() => openGlobalMenu(router)}
         onPressMeta={() => router.push("/pricing/plan-billing")}
       />
@@ -164,9 +173,9 @@ export default function ContactUsScreen() {
       >
         <ScrollView contentContainerStyle={styles.content}>
           <Text style={styles.kicker}>desifaces.ai</Text>
-          <Text style={styles.title}>Contact Us</Text>
+          <Text style={styles.title}>{reportMode ? "Report offensive content" : "Contact Us"}</Text>
           <Text style={styles.subtitle}>
-            Send a support request to desifaces.ai. This screen is wired to the authenticated backend support flow.
+            {reportMode ? "Tell us why this content is harmful or offensive. Do not include private images or sensitive personal details. Your report will be sent to support for review." : "Send a support request to desifaces.ai."}
           </Text>
 
           <Field label="Your name" value={name} onChangeText={setName} />
@@ -178,6 +187,7 @@ export default function ContactUsScreen() {
             autoCapitalize="none"
           />
 
+          {!reportMode ? (<>
           <ChoiceRow
             label="Topic"
             value={topic}
@@ -200,12 +210,14 @@ export default function ContactUsScreen() {
           />
 
           <Field label="Subject" value={subject} onChangeText={setSubject} />
+          </>) : null}
           <Field
-            label="Message"
+            label={reportMode ? "Describe the concern" : "Message"}
             value={message}
             onChangeText={setMessage}
             multiline
             minHeight={140}
+            maxLength={reportMode ? 2000 : undefined}
           />
 
           <View style={styles.actions}>
@@ -215,20 +227,20 @@ export default function ContactUsScreen() {
 
             <Pressable
               style={[styles.primaryButton, !valid && styles.primaryButtonDisabled]}
-              disabled={!valid || mutation.isPending}
+              disabled={!valid || mutation.isPending || Boolean(reportMode && requestId)}
               onPress={onSubmit}
             >
               {mutation.isPending ? (
                 <ActivityIndicator color="#080808" />
               ) : (
-                <Text style={styles.primaryButtonText}>Submit</Text>
+                <Text style={styles.primaryButtonText}>{reportMode ? "Submit report" : "Submit"}</Text>
               )}
             </Pressable>
           </View>
 
           {requestId ? (
             <View style={styles.successCard}>
-              <Text style={styles.successTitle}>Support request created</Text>
+              <Text style={styles.successTitle}>{reportMode ? "Report submitted" : "Support request created"}</Text>
               <Text style={styles.successBody}>Request ID: {requestId}</Text>
               <Text style={styles.successBody}>
                 Acknowledgement email: {ackSent ? "sent" : "not available"}

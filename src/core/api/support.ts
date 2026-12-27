@@ -7,7 +7,8 @@ export type SupportTopic =
   | "billing_issue"
   | "feature_request"
   | "account_help"
-  | "general_question";
+  | "general_question"
+  | "general";
 
 export type SupportProductArea =
   | "face"
@@ -15,7 +16,8 @@ export type SupportProductArea =
   | "fusion"
   | "billing"
   | "account"
-  | "general";
+  | "general"
+  | "other";
 
 export type SupportPriority = "low" | "normal" | "high";
 

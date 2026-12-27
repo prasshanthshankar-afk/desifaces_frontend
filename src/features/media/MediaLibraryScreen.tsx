@@ -999,6 +999,18 @@ export default function MediaLibraryScreen() {
                 </Pressable>
               ) : null}
             </View>
+            {mode === "browse" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Report offensive content"
+                style={[styles.secondaryBtn, { alignSelf: "flex-start", marginTop: 8 }]}
+                onPress={() => router.push({ pathname: "/help/contact", params: {
+                  mode: "report", contentReference: cleanParam(item.library_id), studio: cleanParam(item.studio),
+                } } as any)}
+              >
+                <Text style={styles.secondaryBtnText}>Report content</Text>
+              </Pressable>
+            ) : null}
         </View>
       );
     },

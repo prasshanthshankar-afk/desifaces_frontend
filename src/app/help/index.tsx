@@ -128,6 +128,13 @@ export default function HelpCenterScreen() {
                 <Text style={styles.secondaryButtonText}>Browse FAQ</Text>
               </Pressable>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.secondaryButton, { marginTop: 10, alignSelf: "flex-start" }]}
+              onPress={() => router.push({ pathname: "/help/contact", params: { mode: "report" } } as any)}
+            >
+              <Text style={styles.secondaryButtonText}>Report offensive content</Text>
+            </Pressable>
           </View>
 
           {loading ? (
