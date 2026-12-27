@@ -1,5 +1,6 @@
 import CreatorCapabilityTabs from "../../core/studio/CreatorCapabilityTabs";
 import Slider from "@react-native-community/slider";
+import { useIsFocused } from "@react-navigation/native";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
@@ -8,6 +9,7 @@ import { router } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Dimensions,
   FlatList,
   Modal,
@@ -43,6 +45,7 @@ import {
   apiUploadSourceImage,
 } from "./api/creatorFace";
 import { fetchFaceMasterdata } from "./api/masterdataFace";
+import { activeFaceCatalogSelection, availableFaceCatalog, requireMatchingFaceCatalog } from "./api/faceCatalogPolicy";
 
 import GlobalJobsTray, {
   type StudioJobItem,
@@ -1576,20 +1579,64 @@ export default function FaceStudioScreen() {
     if (!isAuthed) router.replace("/(auth)/login");
   }, [isReady, isAuthed]);
 
+  const isFocused = useIsFocused();
+  const [catalogAppState, setCatalogAppState] = useState(AppState.currentState);
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", setCatalogAppState);
+    return () => subscription.remove();
+  }, []);
+
+  const catalogEnabled = Boolean(
+    isReady && isAuthed && hasFacePricingAuth && isFocused && catalogAppState === "active"
+  );
+  const catalogScopeRef = useRef({ key: authSessionKey, token: faceAiAuth.token, enabled: catalogEnabled });
+  catalogScopeRef.current = { key: authSessionKey, token: faceAiAuth.token, enabled: catalogEnabled };
+
   const mdQ = useQuery({
-    queryKey: ["masterdata-face", "en"],
-    queryFn: () => fetchFaceMasterdata("en"),
-    enabled: isReady && isAuthed,
-    staleTime: 10 * 60_000,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
+    queryKey: ["masterdata-face-v2", authSessionKey, "en"],
+    queryFn: ({ signal }) => fetchFaceMasterdata("en", faceAiAuth.token, signal),
+    enabled: catalogEnabled,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    refetchOnReconnect: "always",
+    networkMode: "always",
     retry: 0,
   });
 
-  const md = mdQ.data as any;
-  const mdLoading = mdQ.isFetching || mdQ.isLoading;
-  const mdErr = (mdQ.error as any)?.message ? String((mdQ.error as any).message) : null;
+  const md = availableFaceCatalog({
+    enabled: catalogEnabled,
+    fetchedAfterMount: mdQ.isFetchedAfterMount,
+    succeeded: mdQ.isSuccess,
+    idle: mdQ.fetchStatus === "idle",
+    data: mdQ.data,
+  });
+  const mdLoading = catalogEnabled && (mdQ.isFetching || mdQ.isLoading);
+  const mdErr = catalogEnabled && mdQ.isError
+    ? String(mdQ.error?.message || "Could not refresh the template catalog. Please retry.")
+    : null;
+
+  useEffect(() => {
+    if (mdErr || !catalogEnabled) {
+      setOpenUseCase(false);
+      setOpenContext(false);
+    }
+  }, [mdErr, catalogEnabled]);
+
+  const requireCurrentFaceCatalog = useCallback(async () => {
+    if (!catalogScopeRef.current.enabled || catalogScopeRef.current.key !== authSessionKey || catalogScopeRef.current.token !== faceAiAuth.token) {
+      throw new Error("Please open Face Studio with an active session and retry.");
+    }
+    const fresh = await mdQ.refetch({ throwOnError: true, cancelRefetch: false });
+    if (!catalogScopeRef.current.enabled || catalogScopeRef.current.key !== authSessionKey || catalogScopeRef.current.token !== faceAiAuth.token) {
+      throw new Error("Your session changed. Please retry.");
+    }
+    requireMatchingFaceCatalog(
+      md, fresh.isSuccess ? fresh.data : undefined,
+      mode === "text-to-image" ? contextCode : null,
+      mode === "text-to-image" ? useCaseCode : null,
+    );
+  }, [authSessionKey, faceAiAuth.token, mdQ.refetch, md, mode, contextCode, useCaseCode]);
 
   const countriesQ = useQuery({
     queryKey: ["face-countries", authSessionKey, "en"],
@@ -1727,7 +1774,7 @@ export default function FaceStudioScreen() {
   useEffect(() => {
     if (!md) return;
 
-    if (!contextCode) {
+    if (!contextCode || !contextOptions.some(item => item.code === contextCode)) {
       const genericContext = findPreferredOption(contextOptions, [
         "generic",
         "general",
@@ -1740,7 +1787,7 @@ export default function FaceStudioScreen() {
       setContextCode(genericContext?.code ?? null);
     }
 
-    if (!useCaseCode) {
+    if (!useCaseCode || !useCaseOptions.some(item => item.code === useCaseCode)) {
       const genericUseCase = findPreferredOption(useCaseOptions, [
         "generic",
         "general",
@@ -1834,15 +1881,21 @@ export default function FaceStudioScreen() {
     mode !== "image-to-image" ||
     ((!!sourceImageUrl || !!sourceImageAssetId) && imageSafetyState === "passed");
 
+  const catalogReady = activeFaceCatalogSelection(
+    md, mode === "text-to-image" ? contextCode : null, mode === "text-to-image" ? useCaseCode : null,
+  );
+
   const canGenerate = useMemo(() => {
+    if (!catalogReady) return false;
     const hasPrompt = prompt.trim().length > 0;
     if (!hasPrompt) return false;
     if (!gender || !geographyReady) return false;
     if (mode === "image-to-image") return hasValidI2ISource;
     return true;
-  }, [prompt, gender, geographyReady, mode, hasValidI2ISource]);
+  }, [prompt, gender, geographyReady, mode, hasValidI2ISource, catalogReady]);
 
   const pricingPreviewEligible =
+    catalogReady &&
     prompt.trim().length > 0 &&
     !mdLoading &&
     !mdErr &&
@@ -1891,8 +1944,8 @@ export default function FaceStudioScreen() {
   ]);
 
   const currentPricingInputKey = useMemo(
-    () => JSON.stringify(buildFaceRequest()),
-    [buildFaceRequest]
+    () => JSON.stringify([authSessionKey, mdQ.data?.revision ?? null, buildFaceRequest()]),
+    [authSessionKey, mdQ.data?.revision, buildFaceRequest]
   );
 
   useEffect(() => {
@@ -2493,6 +2546,7 @@ export default function FaceStudioScreen() {
     try {
       const req = buildFaceRequest();
 
+      await requireCurrentFaceCatalog();
       const created = await apiCreateFaceJob(req, pricingConfirmation);
       const id = created?.job_id;
       if (!id) throw new Error("No job_id returned.");
@@ -2716,6 +2770,7 @@ export default function FaceStudioScreen() {
     setInlineStatus("Checking price…");
 
     try {
+      await requireCurrentFaceCatalog();
       const preview = await postFacePricingPreviewDirect<any>(req, faceAiAuth);
       const ui = buildFacePricingUi(preview);
 
@@ -2756,6 +2811,7 @@ export default function FaceStudioScreen() {
     buildFaceRequest,
     currentPricingInputKey,
     faceAiAuth,
+    requireCurrentFaceCatalog,
   ]);
 
   const waitingForEstimate = checkingPrice;
@@ -3035,7 +3091,7 @@ const liveBillingValueLabel =
                 <SelectorChip
                   label="Use Case"
                   value={mdLoading ? "Loading…" : useCaseLabel}
-                  onPress={() => setOpenUseCase(true)}
+                  onPress={() => { setOpenUseCase(true); void mdQ.refetch(); }}
                   disabled={uiLocked || mdLoading || useCaseOptions.length === 0}
                   flex={1}
                   width={creativeSingleColumn ? "100%" : undefined}
@@ -3043,7 +3099,7 @@ const liveBillingValueLabel =
                 <SelectorChip
                   label="Context"
                   value={mdLoading ? "Loading…" : contextLabel}
-                  onPress={() => setOpenContext(true)}
+                  onPress={() => { setOpenContext(true); void mdQ.refetch(); }}
                   disabled={uiLocked || mdLoading || contextOptions.length === 0}
                   flex={1}
                   width={creativeSingleColumn ? "100%" : undefined}
@@ -3735,20 +3791,20 @@ const liveBillingValueLabel =
         onSelect={(x) => setRegionCode(x.code)}
       />
       <SelectModal
-        open={openUseCase}
+        open={openUseCase && !!md}
         title="Select Use Case"
         items={useCaseOptions}
         selectedCode={useCaseCode}
         onClose={() => setOpenUseCase(false)}
-        onSelect={(x) => setUseCaseCode(x.code)}
+        onSelect={(x) => { if (md?.use_cases.some(row => row.code === x.code)) setUseCaseCode(x.code); }}
       />
       <SelectModal
-        open={openContext}
+        open={openContext && !!md}
         title="Select Context"
         items={contextOptions}
         selectedCode={contextCode}
         onClose={() => setOpenContext(false)}
-        onSelect={(x) => setContextCode(x.code)}
+        onSelect={(x) => { if (md?.contexts.some(row => row.code === x.code)) setContextCode(x.code); }}
       />
       <SelectModal
         open={openShotType}
