@@ -99,7 +99,7 @@ function fixture(options = {}) {
     },
   };
   f.service = load("src/core/payments/googlePlayIap.ts", { "react-native": { Platform: { OS: options.platform || "android" } },
-    "expo-iap": iap, "./paymentRailApi": api }, options.shortTimeout ? { setTimeout(fn) { return setTimeout(fn, 10); } } : {});
+    "expo-iap": iap, "./paymentRailApi": api }, { process: { env: options.catalogOnly ? { EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY: "1" } : {} }, ...(options.shortTimeout ? { setTimeout(fn) { return setTimeout(fn, 10); } } : {}) });
   f.credit = (overrides = {}) => f.service.purchaseGoogleCreditsPackAndConfirm({ productId: CREDIT, userId: ACCOUNT, ...overrides });
   f.sub = (overrides = {}) => f.service.purchaseGoogleSubscriptionAndConfirm({ productId: SUB, basePlanId: "monthly", userId: ACCOUNT, ...overrides });
   return f;
@@ -231,4 +231,15 @@ test("real confirmation adapter checks captured JWT account and never uses a dif
   token=jwt(ACCOUNT);await rail.apiConfirmGoogleCreditsPurchase(payload);assert.equal(calls.length,1);
   assert.equal(calls[0].init.headers["X-User-Id"],ACCOUNT);assert.equal(calls[0].init.headers.Authorization,"Bearer "+token);
   assert.equal(calls[0].url,"https://mock.invalid/api/payments/google/credits/confirm");
+});
+
+test("read-only catalog APK cannot dispatch or restore purchases", async () => {
+  const f = fixture({catalogOnly: true});
+  const result = await f.service.inspectGooglePlayCatalog();
+  assert.equal(result.credits.length + result.subscriptions.length, 7);
+  await assert.rejects(f.credit(), /read-only/);
+  await assert.rejects(f.sub(), /read-only/);
+  await assert.rejects(f.service.restoreGoogleCreditsPackAndConfirm({productId: CREDIT,userId: ACCOUNT}), /read-only/);
+  await assert.rejects(f.service.restoreGoogleSubscriptionAndConfirm({productId: SUB,basePlanId:"monthly",userId:ACCOUNT}), /read-only/);
+  assert.equal(f.requestCount,0); assert.equal(f.confirms.length,0); assert.ok(!f.calls.includes("read-owned"));
 });

@@ -49,3 +49,21 @@ test("Android pins exact npm and Node; rejects wrong platform and production; pr
     assert.throws(()=>ensureToolchain({env:{...env,...changes},nodeVersion:"v24.24.0",run}),/outside the DEV/);
   ensureToolchain({env:{EAS_BUILD_PROFILE:"production"},run:()=>{throw Error("must be no-op")}});
 });
+
+test("catalog APK uses existing DEV app identity and endpoints, no auto-increment or submit profile",()=>{
+  const p=config.build["development-android-catalog-apk"];
+  assert.equal(p.extends,"development-play-internal");
+  assert.equal(p.autoIncrement,false);
+  assert.equal(p.distribution,"internal");
+  assert.equal(p.android.buildType,"apk");
+  assert.equal(p.android.image,android.android.image);
+  assert.deepEqual(p.env,{EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY:"1"});
+  assert.equal(config.submit["development-android-catalog-apk"],undefined);
+  const env={...android.env,...p.env,EAS_BUILD_PROFILE:"development-android-catalog-apk",EAS_BUILD_PLATFORM:"android"};
+  const run=a=>{assert.deepEqual(a,["--version"]);return "11.21.3\n"};
+  ensureToolchain({env,nodeVersion:"v24.24.0",run,log:()=>{}});
+  assert.throws(()=>ensureToolchain({env:{...env,EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY:"0"},nodeVersion:"v24.24.0",run,log:()=>{}}),/Catalog-only/);
+  assert.throws(()=>ensureToolchain({env:{...env,EXPO_PUBLIC_API_BASE_URL:"https://api.desifaces.ai"},nodeVersion:"v24.24.0",run,log:()=>{}}),/Invalid DEV catalog/);
+  const a=exactConfig({...env,EAS_BUILD:"true",EAS_BUILD_GIT_COMMIT_HASH:"a".repeat(40)});
+  assert.equal(a.android.package,"ai.desifaces.app"); assert.equal(a.extra.DF_ENV,"development");
+});

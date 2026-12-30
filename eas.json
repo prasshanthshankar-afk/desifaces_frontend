@@ -133,6 +133,18 @@
         "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
       }
     },
+    "development-android-catalog-apk": {
+      "extends": "development-play-internal",
+      "autoIncrement": false,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
+      }
+    },
     "production-staged": {
       "autoIncrement": true,
       "environment": "production",

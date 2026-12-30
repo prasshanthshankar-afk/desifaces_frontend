@@ -393,8 +393,15 @@ async function confirmPurchase(params: PurchaseParams, type: GooglePurchaseType,
   return confirmation;
 }
 
+function assertCatalogOnlyDisabled() {
+  if (process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY === "1") {
+    throw new Error("This DEV catalog APK is read-only. Purchases and restores are disabled pending payment certification.");
+  }
+}
+
 async function purchaseAndConfirm(params: PurchaseParams, type: GooglePurchaseType): Promise<GooglePurchaseConfirmResponse> {
   return exclusive(async () => {
+    assertCatalogOnlyDisabled();
     requireCanonicalProduct(params, type);
     await assertGooglePurchaseAccount(params.userId);
     const existing = await findExistingPurchase(params);
@@ -420,6 +427,7 @@ async function purchaseAndConfirm(params: PurchaseParams, type: GooglePurchaseTy
 
 async function restoreAndConfirm(params: PurchaseParams, type: GooglePurchaseType): Promise<GooglePurchaseConfirmResponse> {
   return exclusive(async () => {
+    assertCatalogOnlyDisabled();
     requireCanonicalProduct(params, type);
     await assertGooglePurchaseAccount(params.userId);
     const existing = await findExistingPurchase(params);

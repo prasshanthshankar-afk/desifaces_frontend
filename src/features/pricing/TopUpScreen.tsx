@@ -458,6 +458,9 @@ export default function TopUpScreen() {
 
         {DF_IS_DEV && Platform.OS === "android" ? (
           <View style={styles.noteCard}>
+            {process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY === "1" ? (
+              <Text style={styles.noteBody}>Read-only DEV catalog check. Purchases and restores are disabled in this APK.</Text>
+            ) : null}
             <Pressable
               style={[styles.secondaryButton, (catalogChecking || busyPackCode !== null) && styles.disabled]}
               disabled={catalogChecking || busyPackCode !== null}

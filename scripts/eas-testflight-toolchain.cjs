@@ -37,7 +37,15 @@ function ensureToolchain({
     }
   }
   // All other build profiles, including original production, remain no-ops.
-  const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal";
+  const catalogDev = env.EAS_BUILD_PROFILE === "development-android-catalog-apk";
+  const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal" || catalogDev;
+  if (catalogDev) {
+    if (env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY !== "1") throw new Error("Catalog-only safety setting is missing.");
+    const base = require("../eas.json").build["development-play-internal"].env;
+    for (const [key, value] of Object.entries(base)) {
+      if (env[key] !== value) throw new Error("Invalid DEV catalog build setting: " + key);
+    }
+  }
   if (!staged && !androidDev && env.EAS_BUILD_PROFILE !== "development-testflight") return;
   if (!staged && (env.EAS_BUILD_PLATFORM !== (androidDev ? "android" : "ios") ||
       (androidDev && (env.DF_NATIVE_VARIANT !== "production" || env.EXPO_NO_DOTENV !== "1")) || env.EXPO_PUBLIC_DF_ENV !== "development" ||
