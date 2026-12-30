@@ -2,7 +2,8 @@ import { Platform } from "react-native";
 import {
   apiConfirmGoogleCreditsPurchase,
   apiConfirmGoogleSubscriptionPurchase,
-  GooglePurchaseConfirmResponse,
+  assertGooglePurchaseAccount,
+  type GooglePurchaseConfirmResponse,
 } from "./paymentRailApi";
 
 export type GoogleSubscriptionProductId =
@@ -43,33 +44,28 @@ export const GOOGLE_TOPUP_PRODUCTS: Record<string, GoogleCreditsProductId> = {
 };
 
 type GooglePurchaseType = "in-app" | "subs";
-type ExpoIapProductType = "inapp" | "in-app" | "subs";
-
-type RuntimeDiagnostic = {
-  platform: string;
-  moduleLoaded: boolean;
-  moduleKeys: string[];
-  hasUseIAP: boolean;
-  hasInitConnection: boolean;
-  hasInitConnectionAsync: boolean;
-  hasConnectAsync: boolean;
-  hasFetchProducts: boolean;
-  hasRequestProducts: boolean;
-  hasGetProducts: boolean;
-  hasGetSubscriptions: boolean;
-  hasRequestPurchase: boolean;
-  hasGetAvailablePurchases: boolean;
-  hasFinishTransaction: boolean;
+type Iap = typeof import("expo-iap");
+type GooglePurchase = import("expo-iap").PurchaseAndroid;
+type GoogleProduct = import("expo-iap").ProductAndroid | import("expo-iap").ProductSubscriptionAndroid;
+type PurchaseParams = {
+  productId: GoogleCreditsProductId | GoogleSubscriptionProductId;
+  basePlanId?: string | null;
+  userId: string;
+  countryCode?: string;
+  currency?: string;
 };
 
-type NormalizedPurchase = {
-  raw: any;
-  productId: string;
-  purchaseToken: string;
-  orderId: string | null;
-};
+const PACKAGE_NAME = "ai.desifaces.app";
+const PURCHASE_TIMEOUT_MS = 120_000;
+const CREDIT_IDS = [...new Set(Object.values(GOOGLE_TOPUP_PRODUCTS))];
+const SUBSCRIPTION_IDS = Object.values(GOOGLE_SUBSCRIPTION_PRODUCTS);
 
-let connectionPromise: Promise<boolean> | null = null;
+let runtime: Iap | undefined;
+// A process-wide owner, never a screen-level useIAP hook. Leaving a pricing
+// screen must not close the native client shared by the next screen.
+let connection: Promise<void> | undefined;
+let activeOperation = false;
+let uncertainPurchase: { productId: string; userId: string } | undefined;
 
 export function isGooglePlayBillingPlatform() {
   return Platform.OS === "android";
@@ -87,803 +83,363 @@ export function googleCreditsProductIdForPack(packCode?: string | null) {
   return (GOOGLE_TOPUP_PRODUCTS[String(packCode || "").trim()] || null) as GoogleCreditsProductId | null;
 }
 
-function expoProductType(type: GooglePurchaseType): ExpoIapProductType {
-  // expo-iap 2.9 examples use "inapp"; newer docs may say "in-app".
-  // Use "inapp" for the primary path and retry alternate shapes below when needed.
-  return type === "subs" ? "subs" : "inapp";
-}
-
-function requireGooglePlayIapRuntime(): any {
-  let mod: any = null;
-  try {
+function getRuntime(): Iap {
+  if (!isGooglePlayBillingPlatform()) throw new Error("Google Play Billing is only available on Android.");
+  if (!runtime) {
+    // Lazy load so this Android-only path does not initialize StoreKit or web.
     // eslint-disable-next-line @typescript-eslint/no-var-requires
-    mod = require("expo-iap");
-  } catch {
-    mod = null;
-  }
-  if (!mod) {
-    throw new Error(
-      "Google Play Billing runtime is unavailable. Build Android with expo-iap installed; Expo Go cannot run Google Play Billing."
-    );
-  }
-  return mod;
-}
-
-function optionalGooglePlayIapRuntime(): any | null {
-  try {
-    return requireGooglePlayIapRuntime();
-  } catch {
-    return null;
-  }
-}
-
-function asArray(value: any): any[] {
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.products)) return value.products;
-  if (Array.isArray(value?.items)) return value.items;
-  if (Array.isArray(value?.subscriptions)) return value.subscriptions;
-  if (Array.isArray(value?.response)) return value.response;
-  if (Array.isArray(value?.result)) return value.result;
-  return value ? [value] : [];
-}
-
-function safeJson(value: any) {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
-
-function messageOf(error: any) {
-  return String(error?.message || error?.debugMessage || error?.localizedMessage || error || "Unknown error");
-}
-
-function codeOf(error: any) {
-  return String(error?.code || error?.responseCode || error?.errorCode || error?.name || "").trim() || null;
-}
-
-function firstNonEmptyString(...values: unknown[]): string | null {
-  for (const value of values) {
-    if (Array.isArray(value)) {
-      const nested = firstNonEmptyString(...value);
-      if (nested) return nested;
-      continue;
+    const candidate = require("expo-iap") as Iap;
+    for (const method of ["initConnection", "fetchProducts", "getAvailablePurchases", "requestPurchase", "purchaseUpdatedListener", "purchaseErrorListener"] as const) {
+      if (typeof candidate?.[method] !== "function") {
+        throw new Error("The pinned Google Play Billing runtime is unavailable.");
+      }
     }
-    const text = String(value ?? "").trim();
-    if (text) return text;
+    runtime = candidate;
   }
-  return null;
+  return runtime;
 }
 
-function normalizeGooglePurchase(raw: any): NormalizedPurchase {
-  const purchase = Array.isArray(raw) ? raw[0] : raw?.purchase || raw?.response || raw?.result || raw;
-  const purchaseToken = firstNonEmptyString(
-    purchase?.purchaseToken,
-    purchase?.purchase_token,
-    purchase?.purchaseTokenAndroid,
-    purchase?.purchase_token_android,
-    purchase?.transactionReceiptAndroid,
-    purchase?.receiptAndroid,
-    purchase?.token,
-    purchase?.verificationData?.serverVerificationData,
-    purchase?.transactionReceipt
-  );
-  const productId = firstNonEmptyString(
-    purchase?.productId,
-    purchase?.product_id,
-    purchase?.sku,
-    purchase?.id,
-    purchase?.products,
-    purchase?.productIds,
-    purchase?.skus
-  );
-  const orderId = firstNonEmptyString(
-    purchase?.orderId,
-    purchase?.order_id,
-    purchase?.transactionId,
-    purchase?.transaction_id,
-    purchase?.id
-  );
-
-  return {
-    raw: purchase || raw || {},
-    productId: productId || "",
-    purchaseToken: purchaseToken || "",
-    orderId: orderId || null,
-  };
+function errorCode(error: unknown) {
+  return String((error as { code?: unknown })?.code ?? "").toLowerCase();
 }
 
-export function getGooglePlayIapRuntimeDiagnostic(): RuntimeDiagnostic {
-  const iap = optionalGooglePlayIapRuntime();
-  const keys = Object.keys(iap || {}).sort();
-  return {
-    platform: Platform.OS,
-    moduleLoaded: Boolean(iap),
-    moduleKeys: keys,
-    hasUseIAP: typeof iap?.useIAP === "function",
-    hasInitConnection: typeof iap?.initConnection === "function",
-    hasInitConnectionAsync: typeof iap?.initConnectionAsync === "function",
-    hasConnectAsync: typeof iap?.connectAsync === "function",
-    hasFetchProducts: typeof iap?.fetchProducts === "function",
-    hasRequestProducts: typeof iap?.requestProducts === "function",
-    hasGetProducts: typeof iap?.getProducts === "function",
-    hasGetSubscriptions: typeof iap?.getSubscriptions === "function",
-    hasRequestPurchase: typeof iap?.requestPurchase === "function",
-    hasGetAvailablePurchases: typeof iap?.getAvailablePurchases === "function",
-    hasFinishTransaction: typeof iap?.finishTransaction === "function",
-  };
+function errorMessage(error: unknown) {
+  const value = error as { message?: unknown; debugMessage?: unknown };
+  return String(value?.message || value?.debugMessage || error || "Unknown error");
 }
 
-export function resetGooglePlayBillingConnectionForRetry() {
-  connectionPromise = null;
+function isDisconnected(error: unknown) {
+  return ["service-disconnected", "connection-closed", "not-prepared", "init-connection"].includes(errorCode(error)) ||
+    /billing client (?:is )?not ready|not connected|service disconnected|connection closed/i.test(errorMessage(error));
+}
+
+export function isGooglePlayRecoverablePurchaseError(error: unknown) {
+  // Only a specific owned-item rejection can trigger a read-only recovery.
+  // A timeout, cancellation or generic error must not open another purchase.
+  return errorCode(error) === "already-owned" ||
+    Number((error as { responseCode?: unknown })?.responseCode) === 7;
 }
 
 export async function ensureGooglePlayBillingReady() {
-  if (!isGooglePlayBillingPlatform()) {
-    throw new Error("Google Play Billing is only available on Android.");
-  }
-
-  const iap = requireGooglePlayIapRuntime();
-  const diagnostic = getGooglePlayIapRuntimeDiagnostic();
-  console.log("GOOGLE_IAP_RUNTIME_DIAGNOSTIC", {
-    ...diagnostic,
-    moduleKeys: diagnostic.moduleKeys.slice(0, 120),
-  });
-
-  if (!connectionPromise) {
-    connectionPromise = (async () => {
-      try {
-        if (typeof iap.initConnection === "function") {
-          const result = await iap.initConnection();
-          console.log("GOOGLE_IAP_CONNECTION_READY", { api: "initConnection", result });
-          return result !== false;
-        }
-        if (typeof iap.initConnectionAsync === "function") {
-          const result = await iap.initConnectionAsync();
-          console.log("GOOGLE_IAP_CONNECTION_READY", { api: "initConnectionAsync", result });
-          return result !== false;
-        }
-        if (typeof iap.connectAsync === "function") {
-          const result = await iap.connectAsync();
-          console.log("GOOGLE_IAP_CONNECTION_READY", { api: "connectAsync", result });
-          return result !== false;
-        }
-
-        // expo-iap 2.9 and 3.x primarily document useIAP(). Some builds expose
-        // direct top-level functions, while others expose only hook methods. If
-        // direct product + purchase APIs exist, continue and let the product query
-        // prove readiness. If only useIAP exists, the screen must use the hook.
-        const hasDirectApis =
-          (typeof iap.fetchProducts === "function" ||
-            typeof iap.requestProducts === "function" ||
-            typeof iap.getProducts === "function" ||
-            typeof iap.getSubscriptions === "function") &&
-          typeof iap.requestPurchase === "function";
-
-        if (hasDirectApis) {
-          console.log("GOOGLE_IAP_CONNECTION_READY", { api: "implicit-direct-apis" });
-          return true;
-        }
-
-        if (typeof iap.useIAP === "function") {
-          throw new Error(
-            "This expo-iap build exposes the useIAP() hook, but not direct connection/purchase functions. Wire TopUpScreen through useIAP() and pass connected/requestProducts/requestPurchase/currentPurchase to the purchase flow."
-          );
-        }
-
-        throw new Error(
-          `Unsupported expo-iap runtime shape. Exported keys: ${diagnostic.moduleKeys.slice(0, 40).join(", ") || "none"}`
-        );
-      } catch (error: any) {
-        connectionPromise = null;
-        const message = messageOf(error);
-        console.log("GOOGLE_IAP_CONNECTION_ERROR", {
-          message,
-          code: codeOf(error),
-          raw: safeJson(error),
-        });
-        throw new Error(`Google Play Billing connection failed: ${message}`);
+  const iap = getRuntime();
+  if (!connection) {
+    const attempt = Promise.resolve().then(async () => {
+      if (await iap.initConnection() !== true) {
+        throw new Error("Google Play Billing client not ready.");
       }
-    })();
-  }
-
-  const ready = await connectionPromise;
-  if (!ready) {
-    connectionPromise = null;
-    throw new Error(
-      "Google Play Billing connection failed. Use a Play-enabled Android device/emulator and a Play testing install."
-    );
-  }
-}
-
-async function fetchProducts(productIds: string[], type: GooglePurchaseType) {
-  await ensureGooglePlayBillingReady();
-  const iap = requireGooglePlayIapRuntime();
-  const mappedType = expoProductType(type);
-
-  const attempts: Array<{ name: string; run: () => Promise<any> }> = [];
-
-  if (typeof iap.fetchProducts === "function") {
-    attempts.push({ name: "fetchProducts", run: () => iap.fetchProducts({ skus: productIds, type: mappedType }) });
-    if (mappedType === "inapp") {
-      attempts.push({ name: "fetchProducts/in-app", run: () => iap.fetchProducts({ skus: productIds, type: "in-app" }) });
-    }
-  }
-  if (typeof iap.requestProducts === "function") {
-    attempts.push({ name: "requestProducts", run: () => iap.requestProducts({ skus: productIds, type: mappedType }) });
-    if (mappedType === "inapp") {
-      attempts.push({ name: "requestProducts/in-app", run: () => iap.requestProducts({ skus: productIds, type: "in-app" }) });
-    }
-  }
-  if (mappedType === "subs" && typeof iap.getSubscriptions === "function") {
-    attempts.push({ name: "getSubscriptions", run: () => iap.getSubscriptions(productIds) });
-  }
-  if (mappedType !== "subs" && typeof iap.getProducts === "function") {
-    attempts.push({ name: "getProducts", run: () => iap.getProducts(productIds) });
-  }
-
-  let lastError: any = null;
-  for (const attempt of attempts) {
-    try {
-      const result = asArray(await attempt.run());
-      console.log("GOOGLE_IAP_PRODUCTS_DEBUG", {
-        api: attempt.name,
-        requested: productIds,
-        type: mappedType,
-        count: result.length,
-        returnedIds: result.map((p: any) => p?.id || p?.productId || p?.sku || p?.title).slice(0, 10),
-      });
-      if (result.length > 0) return result;
-    } catch (error: any) {
-      lastError = error;
-      console.log("GOOGLE_IAP_PRODUCTS_ERROR", {
-        api: attempt.name,
-        requested: productIds,
-        type: mappedType,
-        message: messageOf(error),
-        code: codeOf(error),
-        raw: safeJson(error),
-      });
-    }
-  }
-
-  if (lastError) {
-    throw new Error(`Unable to load Google Play product details: ${messageOf(lastError)}`);
-  }
-
-  throw new Error(
-    `Google Play did not return product details for ${productIds.join(", ")}. Confirm product IDs are active in Play Console and this app is installed through a Play testing track/license tester setup.`
-  );
-}
-
-function productIdOf(product: any) {
-  return String(product?.productId ?? product?.id ?? product?.sku ?? "").trim();
-}
-
-function chooseFirstOfferToken(product: any, basePlanId?: string | null): string | null {
-  const offers = asArray(
-    product?.subscriptionOfferDetails ||
-      product?.subscriptionOfferDetailsAndroid ||
-      product?.subscription_offers ||
-      product?.offers
-  );
-  const match =
-    offers.find((offer) => {
-      const offerBasePlan = String(offer?.basePlanId ?? offer?.base_plan_id ?? "").trim();
-      return basePlanId && offerBasePlan === basePlanId;
-    }) || offers[0];
-
-  return firstNonEmptyString(match?.offerToken, match?.offer_token) || null;
-}
-
-async function readAvailableGooglePurchases(iap: any) {
-  if (typeof iap?.getAvailablePurchases === "function") {
-    return asArray(await iap.getAvailablePurchases());
-  }
-  if (typeof iap?.getAvailablePurchasesAsync === "function") {
-    return asArray(await iap.getAvailablePurchasesAsync());
-  }
-  throw new Error(
-    "Google Play restore is unavailable because this expo-iap runtime does not expose getAvailablePurchases()."
-  );
-}
-
-async function pollAvailablePurchasesForToken(productId: string, type: GooglePurchaseType) {
-  const iap = requireGooglePlayIapRuntime();
-
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    try {
-      const purchases = await readAvailableGooglePurchases(iap);
-      const match = purchases.find((purchase: any) => {
-        const normalized = normalizeGooglePurchase(purchase);
-        const normalizedProductId = normalized.productId || "";
-        return (
-          Boolean(normalized.purchaseToken) &&
-          (!normalizedProductId || normalizedProductId === productId)
-        );
-      });
-      if (match) {
-        console.log("GOOGLE_IAP_PURCHASE_POLLED", { productId, type, attempt });
-        return match;
-      }
-    } catch (error: any) {
-      console.log("GOOGLE_IAP_PURCHASE_POLL_ERROR", {
-        productId,
-        type,
-        attempt,
-        message: messageOf(error),
-        code: codeOf(error),
-      });
-    }
-    await new Promise((resolve) => setTimeout(resolve, 750));
-  }
-  return null;
-}
-
-function isRecoverableGooglePurchaseMessage(message: string) {
-  return /already|owned|subscribed|currently subscribed|item[_\s-]*already[_\s-]*owned|billing[_\s-]*response[_\s-]*result[_\s-]*item[_\s-]*already[_\s-]*owned|response\s*code\s*[:=]?\s*7|acknowledge|acknowledg|purchase.*token|did not return a purchase token|flow started/i.test(
-    message
-  );
-}
-
-export function isGooglePlayRecoverablePurchaseError(error: any) {
-  const message = messageOf(error);
-  const code = String(codeOf(error) || "").toLowerCase();
-  const raw = safeJson(error);
-  return (
-    isRecoverableGooglePurchaseMessage(message) ||
-    isRecoverableGooglePurchaseMessage(raw) ||
-    /already|owned|subscribed|item_already_owned|billing_response_result_item_already_owned|responsecode.*7|response_code.*7|\b7\b/i.test(code)
-  );
-}
-
-async function getAvailableGooglePurchasesWithRetry(productId: string, type: GooglePurchaseType) {
-  await ensureGooglePlayBillingReady();
-
-  const iap = requireGooglePlayIapRuntime();
-
-  let lastError: any = null;
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    try {
-      const purchases = await readAvailableGooglePurchases(iap);
-      console.log("GOOGLE_IAP_AVAILABLE_PURCHASES_DEBUG", {
-        productId,
-        type,
-        attempt,
-        count: purchases.length,
-        candidates: purchases.slice(0, 8).map((purchase: any) => {
-          const normalized = normalizeGooglePurchase(purchase);
-          return {
-            productId: normalized.productId || null,
-            hasToken: Boolean(normalized.purchaseToken),
-            tokenLen: normalized.purchaseToken.length,
-            orderId: normalized.orderId,
-          };
-        }),
-      });
-
-      if (purchases.length > 0) return purchases;
-    } catch (error: any) {
-      lastError = error;
-      console.log("GOOGLE_IAP_AVAILABLE_PURCHASES_ERROR", {
-        productId,
-        type,
-        attempt,
-        message: messageOf(error),
-        code: codeOf(error),
-        raw: safeJson(error),
-      });
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 900));
-  }
-
-  if (lastError) {
-    throw new Error(`Unable to restore Google Play purchases: ${messageOf(lastError)}`);
-  }
-
-  return [];
-}
-
-function chooseRestorablePurchase(purchases: any[], productId: string) {
-  const normalizedCandidates = purchases
-    .map((purchase) => normalizeGooglePurchase(purchase))
-    .filter((purchase) => Boolean(purchase.purchaseToken));
-
-  const exact = normalizedCandidates.find((purchase) => purchase.productId === productId);
-  if (exact) return exact;
-
-  const missingProductId = normalizedCandidates.find((purchase) => !purchase.productId);
-  if (missingProductId) {
-    console.log("GOOGLE_IAP_RESTORE_MATCHED_TOKEN_WITHOUT_PRODUCT_ID", {
-      requestedProductId: productId,
-      tokenLen: missingProductId.purchaseToken.length,
-      orderId: missingProductId.orderId,
+      console.log("GOOGLE_IAP_CONNECTION_READY", { api: "initConnection", result: true });
     });
+    connection = attempt;
+    void attempt.catch(() => {
+      if (connection === attempt) connection = undefined;
+    });
+  }
+  await connection;
+}
+
+// Exactly one recovery for disconnected *read* operations, rather than
+// retrying purchase requests. Never retry an unexpected/store eligibility error.
+async function readWithReconnect<T>(read: (iap: Iap) => Promise<T>): Promise<T> {
+  await ensureGooglePlayBillingReady();
+  try {
+    return await read(getRuntime());
+  } catch (error) {
+    if (!isDisconnected(error)) throw error;
+    connection = undefined;
+    console.log("GOOGLE_IAP_READ_RECONNECT", { code: errorCode(error) || "disconnected" });
+    await ensureGooglePlayBillingReady();
+    try {
+      return await read(getRuntime());
+    } catch (retryError) {
+      if (isDisconnected(retryError)) connection = undefined;
+      throw retryError;
+    }
+  }
+}
+
+async function exclusive<T>(operation: () => Promise<T>): Promise<T> {
+  if (activeOperation) throw new Error("Another Google Play billing operation is in progress. Please wait.");
+  activeOperation = true;
+  try {
+    return await operation();
+  } finally {
+    activeOperation = false;
+  }
+}
+
+function requireCanonicalProduct(params: PurchaseParams, type: GooglePurchaseType) {
+  if (!params.userId || params.userId.length > 64) throw new Error("Google Play requires a signed-in desifaces account.");
+  if (type === "in-app") {
+    if (!CREDIT_IDS.includes(params.productId as GoogleCreditsProductId)) {
+      throw new Error("Unrecognized Google Play credit pack.");
+    }
+  } else {
+    const plan = Object.keys(GOOGLE_SUBSCRIPTION_PRODUCTS).find(key => GOOGLE_SUBSCRIPTION_PRODUCTS[key] === params.productId);
+    if (!plan || params.basePlanId !== GOOGLE_SUBSCRIPTION_BASE_PLANS[plan]) {
+      throw new Error("Google Play subscription product or base plan does not match the canonical catalog.");
+    }
+  }
+}
+
+async function fetchProducts(ids: readonly string[], type: GooglePurchaseType): Promise<GoogleProduct[]> {
+  const products = await readWithReconnect(iap => iap.fetchProducts({ skus: [...ids], type }));
+  const matches = (products ?? []).filter((p): p is GoogleProduct =>
+    p.platform === "android" && p.type === type && ids.includes(p.id) &&
+    (!p.productStatusAndroid || p.productStatusAndroid === "ok"));
+  console.log("GOOGLE_IAP_PRODUCTS_DEBUG", { requested: ids, type, returnedIds: matches.map(p => p.id) });
+  return matches;
+}
+
+function exactOfferToken(product: GoogleProduct, basePlanId: string): string {
+  if (product.type !== "subs") throw new Error("Google Play subscription details are unavailable.");
+  // A base-plan purchase must not silently select a different plan or a
+  // promotional offer. 4.3.0 exposes both legacy and standardized fields.
+  const base = product.subscriptionOfferDetailsAndroid?.find(o =>
+    o.basePlanId === basePlanId && !o.offerId && Boolean(o.offerToken));
+  if (base?.offerToken) return base.offerToken;
+  // The standardized offer has a basePlanIdAndroid and an offerTokenAndroid.
+  // Only a clearly identified base-plan offer may be used.
+  const standard = product.subscriptionOffers?.find(o =>
+    o.basePlanIdAndroid === basePlanId && (!o.id || o.id === basePlanId) && Boolean(o.offerTokenAndroid));
+  if (standard?.offerTokenAndroid) return standard.offerTokenAndroid;
+  throw new Error("Google Play did not return the required active subscription base plan.");
+}
+
+function oneTimeOfferToken(product: GoogleProduct): string | undefined {
+  if (product.type !== "in-app") return undefined;
+  // In Billing Library 8 an eligible one-time product may require an offer
+  // token. Select the regular, non-promotional purchase option when supplied.
+  const offers = product.oneTimePurchaseOfferDetailsAndroid;
+  if (!offers?.length) return undefined;
+  const regular = offers.filter(o => !o.offerId && !o.rentalDetailsAndroid && !o.preorderDetailsAndroid && Boolean(o.offerToken));
+  if (regular.length !== 1) throw new Error("Google Play did not return a unique regular credit-pack purchase option.");
+  return regular[0].offerToken;
+}
+
+// QA-only read, never starts a purchase. Returns exact IDs/base-plan readiness,
+// not offer tokens, prices, accounts or other sensitive material.
+export async function inspectGooglePlayCatalog() {
+  return exclusive(async () => {
+    const credits = await fetchProducts(CREDIT_IDS, "in-app");
+    const subscriptions = await fetchProducts(SUBSCRIPTION_IDS, "subs");
     return {
-      ...missingProductId,
-      productId,
+      credits: CREDIT_IDS.map(id => {
+        const product = credits.find(p => p.id === id);
+        let available = false;
+        try { if (product) { oneTimeOfferToken(product); available = true; } } catch { /* not eligible */ }
+        return { productId: id, available };
+      }),
+      subscriptions: Object.keys(GOOGLE_SUBSCRIPTION_PRODUCTS).map(plan => {
+        const productId = GOOGLE_SUBSCRIPTION_PRODUCTS[plan];
+        const basePlanId = GOOGLE_SUBSCRIPTION_BASE_PLANS[plan];
+        const product = subscriptions.find(p => p.id === productId);
+        let available = false;
+        try { if (product) available = Boolean(exactOfferToken(product, basePlanId)); } catch { /* missing offer */ }
+        return { productId, basePlanId, available };
+      }),
     };
-  }
-
-  return null;
+  });
 }
 
-async function restoreGooglePurchaseToken(params: {
-  productId: string;
-  type: GooglePurchaseType;
-}) {
-  const purchases = await getAvailableGooglePurchasesWithRetry(params.productId, params.type);
-  const normalized = chooseRestorablePurchase(purchases, params.productId);
-
-  if (!normalized?.purchaseToken) {
-    throw new Error(
-      `No restorable Google Play purchase token was found for ${params.productId}. If Google Play shows the subscription as active, keep the same Play account signed in and reopen the app to sync.`
-    );
-  }
-
-  console.log("GOOGLE_IAP_RESTORE_PURCHASE_TOKEN_FOUND", {
-    productId: normalized.productId || params.productId,
-    type: params.type,
-    tokenLen: normalized.purchaseToken.length,
-    tokenPrefix: normalized.purchaseToken.slice(0, 10),
-    orderId: normalized.orderId,
-  });
-
-  return normalized;
+function isExactGooglePurchase(purchase: import("expo-iap").Purchase, params: PurchaseParams): purchase is GooglePurchase {
+  const android = purchase as GooglePurchase;
+  return purchase.platform === "android" && purchase.store === "google" && purchase.productId === params.productId &&
+    (!purchase.ids?.length || (purchase.ids.length === 1 && purchase.ids[0] === params.productId)) &&
+    (!android.packageNameAndroid || android.packageNameAndroid === PACKAGE_NAME);
 }
 
-function buildPurchaseAttemptPayloads(params: {
-  productId: string;
-  type: GooglePurchaseType;
-  userId: string;
-  offerToken?: string | null;
-}) {
-  const mappedType = expoProductType(params.type);
-  const androidBase: Record<string, any> = {
-    skus: [params.productId],
-    obfuscatedAccountIdAndroid: params.userId,
-  };
-  if (params.type === "subs" && params.offerToken) {
-    androidBase.subscriptionOffers = [{ sku: params.productId, offerToken: params.offerToken }];
+function requireOwnedPurchased(purchase: GooglePurchase, params: PurchaseParams) {
+  if (purchase.obfuscatedAccountIdAndroid !== params.userId) {
+    throw new Error("Google Play purchase account could not be matched to this desifaces account. No confirmation was sent.");
   }
-
-  const googleBase: Record<string, any> = {
-    skus: [params.productId],
-    obfuscatedAccountIdAndroid: params.userId,
-  };
-  if (params.type === "subs" && params.offerToken) {
-    googleBase.subscriptionOffers = [{ sku: params.productId, offerToken: params.offerToken }];
+  if (purchase.purchaseState !== "purchased" || purchase.isSuspendedAndroid || purchase.pendingPurchaseUpdateAndroid) {
+    throw new Error("Google Play purchase is pending or not active. No credits or entitlements were confirmed.");
   }
-
-  const attempts: Array<{ name: string; payload: any }> = [
-    // Current docs use google; 2.9 docs use android. Keep both so builds do not
-    // fail merely because the installed expo-iap bridge differs.
-    { name: "request.google", payload: { request: { google: googleBase }, type: mappedType } },
-    { name: "request.android", payload: { request: { android: androidBase }, type: mappedType } },
-    { name: "request.legacy", payload: { request: androidBase, type: mappedType } },
-  ];
-
-  if (mappedType === "inapp") {
-    attempts.push({ name: "request.google.in-app", payload: { request: { google: googleBase }, type: "in-app" } });
-    attempts.push({ name: "request.android.in-app", payload: { request: { android: androidBase }, type: "in-app" } });
+  if (params.basePlanId && purchase.currentPlanId && purchase.currentPlanId !== params.basePlanId) {
+    throw new Error("Google Play purchase base plan did not match the requested plan.");
   }
-
-  return attempts;
+  if (!purchase.purchaseToken) throw new Error("Google Play did not return a purchase token.");
 }
 
-async function requestGooglePurchase(params: {
-  productId: string;
-  userId: string;
-  type: GooglePurchaseType;
-  basePlanId?: string | null;
-}) {
-  await ensureGooglePlayBillingReady();
-
-  const iap = requireGooglePlayIapRuntime();
-  const products = await fetchProducts([params.productId], params.type);
-  const product = products.find((p: any) => productIdOf(p) === params.productId) || products[0];
-
-  if (!product) {
-    throw new Error(
-      `Google Play did not return product details for ${params.productId}. Confirm the product is active in Play Console and the tester is opted into the Play track.`
-    );
+async function findExistingPurchase(params: PurchaseParams) {
+  const purchases = await readWithReconnect(iap => iap.getAvailablePurchases());
+  const matching = purchases.filter(p => isExactGooglePurchase(p, params)) as GooglePurchase[];
+  if (!matching.length) return undefined;
+  // Never guess the owner or select a different product. Multiple owned tokens
+  // for one product need a verified reconciliation, not an arbitrary choice.
+  const owned = matching.filter(p => p.obfuscatedAccountIdAndroid === params.userId);
+  if (matching.length !== 1 || owned.length !== 1) {
+    throw new Error("Google Play has a purchase that cannot be uniquely matched to this desifaces account.");
   }
+  requireOwnedPurchased(owned[0], params);
+  return owned[0];
+}
 
-  const offerToken = params.type === "subs" ? chooseFirstOfferToken(product, params.basePlanId) : null;
-
-  if (params.type === "subs" && !offerToken) {
-    console.log("GOOGLE_IAP_SUBSCRIPTION_OFFER_MISSING", {
-      productId: params.productId,
-      basePlanId: params.basePlanId || null,
-      productKeys: Object.keys(product || {}).sort(),
-    });
-    throw new Error(
-      `Google Play returned ${params.productId}, but no subscription offer token was available for base plan ${params.basePlanId || "default"}. Confirm the base plan is active and the tester is opted into the Play track.`
-    );
+async function requestPurchase(params: PurchaseParams, type: GooglePurchaseType): Promise<GooglePurchase> {
+  const products = await fetchProducts([params.productId], type);
+  if (products.length !== 1 || products[0].id !== params.productId) {
+    throw new Error("Google Play did not return the exact requested product. Check active product and license tester eligibility.");
   }
+  const product = products[0];
+  const offerToken = type === "subs" ? exactOfferToken(product, params.basePlanId!) : oneTimeOfferToken(product);
+  const iap = getRuntime();
 
-  if (typeof iap.requestPurchase !== "function") {
-    throw new Error(
-      "Installed expo-iap runtime does not expose requestPurchase(). The TopUpScreen must use the useIAP() hook purchase API for this expo-iap version."
-    );
-  }
-
-  console.log("GOOGLE_IAP_REQUEST_START", {
-    productId: params.productId,
-    type: expoProductType(params.type),
-    basePlanId: params.basePlanId || null,
-    hasOfferToken: Boolean(offerToken),
-  });
-
-  const attempts = buildPurchaseAttemptPayloads({
-    productId: params.productId,
-    type: params.type,
-    userId: params.userId,
-    offerToken,
-  });
-
-  let lastError: any = null;
-  for (const attempt of attempts) {
+  // Ensure the initiating account is still signed in before opening Play UI.
+  await assertGooglePurchaseAccount(params.userId);
+  const startedAt = Date.now();
+  return new Promise<GooglePurchase>((resolve, reject) => {
+    let finished = false;
+    let dispatched = false;
+    let update: { remove(): void } | undefined;
+    let failure: { remove(): void } | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const finish = (error?: unknown, purchase?: GooglePurchase) => {
+      if (finished) return;
+      finished = true;
+      if (timeout !== undefined) clearTimeout(timeout);
+      update?.remove();
+      failure?.remove();
+      if (error) reject(error);
+      else if (purchase) resolve(purchase);
+      else reject(new Error("Google Play purchase completion was unavailable."));
+    };
+    const markUncertain = () => {
+      uncertainPurchase = { productId: params.productId, userId: params.userId };
+    };
+    // The locked SDK is event-based. Register before dispatch, and NEVER
+    // interpret requestPurchase's return value as a purchased transaction.
     try {
-      console.log("GOOGLE_IAP_REQUEST_ATTEMPT", { api: attempt.name, productId: params.productId });
-      const requestResult = await iap.requestPurchase(attempt.payload);
-      const immediate = normalizeGooglePurchase(requestResult);
-      if (immediate.purchaseToken) {
-        console.log("GOOGLE_IAP_REQUEST_RETURNED_PURCHASE", {
-          api: attempt.name,
-          productId: immediate.productId || params.productId,
-          tokenLen: immediate.purchaseToken.length,
-        });
-        return requestResult;
-      }
-
-      const polled = await pollAvailablePurchasesForToken(params.productId, params.type);
-      if (polled) return polled;
-
-      // Purchase sheet may have opened and completion may be listener-based.
-      // Continue to explicit error so the screen does not appear dead.
-      throw new Error(
-        "Google Play purchase flow started but did not return a purchase token to this service wrapper. Wire useIAP().currentPurchase handling in TopUpScreen to complete backend confirmation."
-      );
-    } catch (error: any) {
-      lastError = error;
-      const message = messageOf(error);
-      console.log("GOOGLE_IAP_REQUEST_ERROR", {
-        api: attempt.name,
-        productId: params.productId,
-        message,
-        code: codeOf(error),
-        raw: safeJson(error),
+      update = iap.purchaseUpdatedListener(purchase => {
+        if (!dispatched || !isExactGooglePurchase(purchase, params)) return;
+        if (purchase.obfuscatedAccountIdAndroid !== params.userId) return;
+        // Reject stale replay events from an earlier purchase. Existing tokens
+        // are handled separately through getAvailablePurchases.
+        if (!Number.isFinite(purchase.transactionDate) || purchase.transactionDate < startedAt - 5000) return;
+        try {
+          requireOwnedPurchased(purchase, params);
+          finish(undefined, purchase);
+        } catch (error) {
+          markUncertain();
+          finish(error);
+        }
       });
-
-      // Only retry alternate shapes for argument/signature errors. For user
-      // cancellation or store/runtime failures, fail fast with the real message.
-      if (/cancel|user.*cancel|user.*canceled|cancelled/i.test(message)) {
-        throw new Error("Google Play purchase was canceled.");
-      }
-      if (isGooglePlayRecoverablePurchaseError(error)) {
-        throw error;
-      }
-      if (!/request|android|google|sku|skus|shape|argument|parameter|type|offer/i.test(message)) {
-        throw new Error(`Google Play purchase could not start: ${message}`);
-      }
-    }
-  }
-
-  throw new Error(`Google Play purchase could not start: ${messageOf(lastError)}`);
-}
-
-export async function restoreGoogleCreditsPackAndConfirm(params: {
-  productId: GoogleCreditsProductId;
-  userId: string;
-  countryCode?: string;
-  currency?: string;
-}): Promise<GooglePurchaseConfirmResponse> {
-  console.log("GOOGLE_IAP_CREDITS_RESTORE_START", {
-    productId: params.productId,
-    userId: params.userId,
-    countryCode: params.countryCode || null,
-    currency: params.currency || null,
-  });
-
-  const normalized = await restoreGooglePurchaseToken({
-    productId: params.productId,
-    type: "in-app",
-  });
-
-  console.log("GOOGLE_IAP_CREDITS_RESTORE_CONFIRM_BACKEND_START", {
-    googleProductId: normalized.productId || params.productId,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
-  });
-
-  return apiConfirmGoogleCreditsPurchase({
-    googleProductId: normalized.productId || params.productId,
-    purchaseToken: normalized.purchaseToken,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
-    countryCode: params.countryCode,
-    currency: params.currency,
-    rawPurchaseJson: normalized.raw,
-  });
-}
-
-export async function restoreGoogleSubscriptionAndConfirm(params: {
-  productId: GoogleSubscriptionProductId;
-  basePlanId?: string | null;
-  userId: string;
-  countryCode?: string;
-  currency?: string;
-}): Promise<GooglePurchaseConfirmResponse> {
-  console.log("GOOGLE_IAP_SUBSCRIPTION_RESTORE_START", {
-    productId: params.productId,
-    basePlanId: params.basePlanId || null,
-    userId: params.userId,
-    countryCode: params.countryCode || null,
-    currency: params.currency || null,
-  });
-
-  const normalized = await restoreGooglePurchaseToken({
-    productId: params.productId,
-    type: "subs",
-  });
-
-  console.log("GOOGLE_IAP_SUBSCRIPTION_RESTORE_CONFIRM_BACKEND_START", {
-    googleProductId: normalized.productId || params.productId,
-    basePlanId: params.basePlanId || null,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
-  });
-
-  return apiConfirmGoogleSubscriptionPurchase({
-    googleProductId: normalized.productId || params.productId,
-    basePlanId: params.basePlanId || undefined,
-    purchaseToken: normalized.purchaseToken,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
-    countryCode: params.countryCode,
-    currency: params.currency,
-    rawPurchaseJson: normalized.raw,
-  });
-}
-
-export async function purchaseGoogleCreditsPackAndConfirm(params: {
-  productId: GoogleCreditsProductId;
-  userId: string;
-  countryCode?: string;
-  currency?: string;
-}): Promise<GooglePurchaseConfirmResponse> {
-  console.log("GOOGLE_IAP_CREDITS_START", {
-    productId: params.productId,
-    userId: params.userId,
-    countryCode: params.countryCode || null,
-    currency: params.currency || null,
-  });
-
-  let rawPurchase: any = null;
-  try {
-    rawPurchase = await requestGooglePurchase({
-      productId: params.productId,
-      userId: params.userId,
-      type: "in-app",
-    });
-  } catch (error: any) {
-    if (isGooglePlayRecoverablePurchaseError(error)) {
-      console.log("GOOGLE_IAP_CREDITS_RESTORE_AFTER_PURCHASE_ERROR", {
-        productId: params.productId,
-        message: messageOf(error),
-        code: codeOf(error),
+      const handleStoreError = (error: unknown) => {
+        if (finished) return;
+        const code = errorCode(error);
+        if (isDisconnected(error)) connection = undefined;
+        if (!["user-cancelled", "already-owned", "item-unavailable", "sku-not-found", "developer-error", "sku-offer-mismatch"].includes(code)) markUncertain();
+        finish(error);
+      };
+      failure = iap.purchaseErrorListener(error => {
+        if (!dispatched) return;
+        if (error.productId && error.productId !== params.productId) return;
+        const ids = (error as { productIds?: string[] }).productIds;
+        if (ids?.length && !ids.includes(params.productId)) return;
+        handleStoreError(error);
       });
-      return restoreGoogleCreditsPackAndConfirm(params);
+      timeout = setTimeout(() => {
+        markUncertain();
+        finish(new Error("Google Play did not confirm the purchase outcome. Check Play purchase history before trying again."));
+      }, PURCHASE_TIMEOUT_MS);
+      const google = { skus: [params.productId], obfuscatedAccountId: params.userId };
+      const payload: import("expo-iap").RequestPurchaseProps = type === "subs"
+        ? { type, request: { google: { ...google, subscriptionOffers: [{ sku: params.productId, offerToken: offerToken! }] } } }
+        : { type, request: { google: { ...google, ...(offerToken ? { offerToken } : {}) } } };
+      console.log("GOOGLE_IAP_REQUEST_START", { productId: params.productId, type });
+      dispatched = true;
+      void iap.requestPurchase(payload).catch(handleStoreError);
+    } catch (error) {
+      markUncertain();
+      finish(error);
     }
-    throw error;
-  }
-
-  const normalized = normalizeGooglePurchase(rawPurchase);
-
-  console.log("GOOGLE_IAP_CREDITS_PURCHASE_RECEIVED", {
-    productId: normalized.productId || params.productId,
-    purchaseTokenLen: normalized.purchaseToken.length,
-    purchaseTokenPrefix: normalized.purchaseToken.slice(0, 10),
-    orderId: normalized.orderId,
-  });
-
-  if (!normalized.purchaseToken) {
-    console.log("GOOGLE_IAP_CREDITS_RESTORE_AFTER_EMPTY_TOKEN", {
-      productId: params.productId,
-      orderId: normalized.orderId,
-    });
-    return restoreGoogleCreditsPackAndConfirm(params);
-  }
-
-  console.log("GOOGLE_IAP_CREDITS_CONFIRM_BACKEND_START", {
-    googleProductId: normalized.productId || params.productId,
-    packageName: "ai.desifaces.app",
-  });
-
-  return apiConfirmGoogleCreditsPurchase({
-    googleProductId: normalized.productId || params.productId,
-    purchaseToken: normalized.purchaseToken,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
-    countryCode: params.countryCode,
-    currency: params.currency,
-    rawPurchaseJson: normalized.raw,
   });
 }
 
-export async function purchaseGoogleSubscriptionAndConfirm(params: {
-  productId: GoogleSubscriptionProductId;
-  basePlanId?: string | null;
-  userId: string;
-  countryCode?: string;
-  currency?: string;
-}): Promise<GooglePurchaseConfirmResponse> {
-  console.log("GOOGLE_IAP_SUBSCRIPTION_START", {
-    productId: params.productId,
-    basePlanId: params.basePlanId || null,
-    userId: params.userId,
-    countryCode: params.countryCode || null,
-    currency: params.currency || null,
-  });
-
-  let rawPurchase: any = null;
-  try {
-    rawPurchase = await requestGooglePurchase({
-      productId: params.productId,
-      userId: params.userId,
-      type: "subs",
-      basePlanId: params.basePlanId,
-    });
-  } catch (error: any) {
-    if (isGooglePlayRecoverablePurchaseError(error)) {
-      console.log("GOOGLE_IAP_SUBSCRIPTION_RESTORE_AFTER_PURCHASE_ERROR", {
-        productId: params.productId,
-        basePlanId: params.basePlanId || null,
-        message: messageOf(error),
-        code: codeOf(error),
-      });
-      return restoreGoogleSubscriptionAndConfirm(params);
-    }
-    throw error;
-  }
-
-  const normalized = normalizeGooglePurchase(rawPurchase);
-
-  console.log("GOOGLE_IAP_SUBSCRIPTION_PURCHASE_RECEIVED", {
-    productId: normalized.productId || params.productId,
-    basePlanId: params.basePlanId || null,
-    purchaseTokenLen: normalized.purchaseToken.length,
-    purchaseTokenPrefix: normalized.purchaseToken.slice(0, 10),
-    orderId: normalized.orderId,
-  });
-
-  if (!normalized.purchaseToken) {
-    console.log("GOOGLE_IAP_SUBSCRIPTION_RESTORE_AFTER_EMPTY_TOKEN", {
-      productId: params.productId,
-      basePlanId: params.basePlanId || null,
-      orderId: normalized.orderId,
-    });
-    return restoreGoogleSubscriptionAndConfirm(params);
-  }
-
-  console.log("GOOGLE_IAP_SUBSCRIPTION_CONFIRM_BACKEND_START", {
-    googleProductId: normalized.productId || params.productId,
-    basePlanId: params.basePlanId || null,
-    packageName: "ai.desifaces.app",
-  });
-
-  return apiConfirmGoogleSubscriptionPurchase({
-    googleProductId: normalized.productId || params.productId,
-    basePlanId: params.basePlanId || undefined,
-    purchaseToken: normalized.purchaseToken,
-    packageName: "ai.desifaces.app",
-    orderId: normalized.orderId,
+async function confirmPurchase(params: PurchaseParams, type: GooglePurchaseType, purchase: GooglePurchase) {
+  requireOwnedPurchased(purchase, params);
+  const payload = {
+    googleProductId: params.productId,
+    purchaseToken: purchase.purchaseToken!,
+    packageName: PACKAGE_NAME,
+    orderId: purchase.transactionId || purchase.id || null,
     countryCode: params.countryCode,
     currency: params.currency,
-    rawPurchaseJson: normalized.raw,
+    expectedUserId: params.userId,
+  };
+  const confirmation = type === "subs"
+    ? await apiConfirmGoogleSubscriptionPurchase({ ...payload, basePlanId: params.basePlanId })
+    : await apiConfirmGoogleCreditsPurchase(payload);
+  if (confirmation?.ok !== true || confirmation.provider !== "google_play" ||
+      confirmation.google_product_id !== params.productId || confirmation.verification_mode !== "google_api") {
+    throw new Error("Google Play backend did not return a verified confirmation for the exact product.");
+  }
+  const expectedPlan = Object.keys(GOOGLE_SUBSCRIPTION_PRODUCTS).find(key => GOOGLE_SUBSCRIPTION_PRODUCTS[key] === params.productId);
+  if (type === "subs" && (confirmation.base_plan_id !== params.basePlanId || confirmation.plan_code !== expectedPlan)) {
+    throw new Error("Google Play backend did not confirm the requested subscription base plan.");
+  }
+  // Server owns acknowledgement/consumption after verified settlement; never
+  // consume client-side on an ambiguous response or duplicate a server action.
+  if (type === "in-app" && (confirmation.consumption_state !== "CONSUMED" ||
+      confirmation.granted_credits !== Number(params.productId.split(".").pop()))) {
+    throw new Error("Google Play server has not confirmed credit-pack finalization. Check purchase status before another payment.");
+  }
+  if (type === "subs" && (confirmation.acknowledgement_state !== "ACKNOWLEDGED" ||
+      confirmation.entitlement_state !== "active")) {
+    throw new Error("Google Play server has not confirmed an active acknowledged subscription.");
+  }
+  if (uncertainPurchase?.productId === params.productId && uncertainPurchase.userId === params.userId) {
+    uncertainPurchase = undefined;
+  }
+  return confirmation;
+}
+
+async function purchaseAndConfirm(params: PurchaseParams, type: GooglePurchaseType): Promise<GooglePurchaseConfirmResponse> {
+  return exclusive(async () => {
+    requireCanonicalProduct(params, type);
+    await assertGooglePurchaseAccount(params.userId);
+    const existing = await findExistingPurchase(params);
+    if (existing) {
+      uncertainPurchase = { productId: params.productId, userId: params.userId };
+      return confirmPurchase(params, type, existing);
+    }
+    if (uncertainPurchase) throw new Error("A previous Google Play purchase outcome is unresolved. Check Play purchase history and restore before another payment.");
+    let purchase: GooglePurchase;
+    try {
+      purchase = await requestPurchase(params, type);
+    } catch (error) {
+      if (!isGooglePlayRecoverablePurchaseError(error)) throw error;
+      const recovered = await findExistingPurchase(params);
+      if (!recovered) throw error;
+      purchase = recovered;
+    }
+    // Prevent another purchase if the backend fails after the store event.
+    uncertainPurchase = { productId: params.productId, userId: params.userId };
+    return confirmPurchase(params, type, purchase);
   });
+}
+
+async function restoreAndConfirm(params: PurchaseParams, type: GooglePurchaseType): Promise<GooglePurchaseConfirmResponse> {
+  return exclusive(async () => {
+    requireCanonicalProduct(params, type);
+    await assertGooglePurchaseAccount(params.userId);
+    const existing = await findExistingPurchase(params);
+    if (!existing) throw new Error("No exact restorable Google Play purchase was found for this product and account.");
+    return confirmPurchase(params, type, existing);
+  });
+}
+
+export function purchaseGoogleCreditsPackAndConfirm(params: PurchaseParams & { productId: GoogleCreditsProductId }) {
+  return purchaseAndConfirm(params, "in-app");
+}
+
+export function purchaseGoogleSubscriptionAndConfirm(params: PurchaseParams & { productId: GoogleSubscriptionProductId }) {
+  return purchaseAndConfirm(params, "subs");
+}
+
+export function restoreGoogleCreditsPackAndConfirm(params: PurchaseParams & { productId: GoogleCreditsProductId }) {
+  return restoreAndConfirm(params, "in-app");
+}
+
+export function restoreGoogleSubscriptionAndConfirm(params: PurchaseParams & { productId: GoogleSubscriptionProductId }) {
+  return restoreAndConfirm(params, "subs");
 }

@@ -20,8 +20,9 @@ import * as PaymentsApi from "../../core/payments/apiPayments";
 import { BILLING_QUERY_OPTIONS, refreshBillingQueries } from "../../core/payments/billingQueries";
 import { useResolvedPricingDisplay } from "../../core/pricing/resolvePricingDisplay";
 import { appleCreditsProductIdForPack, purchaseAppleCreditsPackAndConfirm } from "../../core/payments/appleIap";
-import { googleCreditsProductIdForPack, purchaseGoogleCreditsPackAndConfirm } from "../../core/payments/googlePlayIap";
-import { apiConfirmGoogleCreditsPurchase } from "../../core/payments/paymentRailApi";
+import { googleCreditsProductIdForPack, inspectGooglePlayCatalog, purchaseGoogleCreditsPackAndConfirm } from "../../core/payments/googlePlayIap";
+
+import { DF_IS_DEV } from "../../core/config/env";
 
 const UI = {
   bg: "#090B10",
@@ -78,37 +79,6 @@ function makeIdempotencyKey(packCode: string, prefix = "wallet-topup") {
 }
 
 
-declare const require: any;
-
-type PendingGoogleTopup = {
-  packCode: string;
-  productId: string;
-  userId: string;
-  countryCode: string;
-  currency: string;
-};
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function asArray(value: any): any[] {
-  if (Array.isArray(value)) return value;
-  if (Array.isArray(value?.results)) return value.results;
-  if (Array.isArray(value?.products)) return value.products;
-  if (Array.isArray(value?.items)) return value.items;
-  if (Array.isArray(value?.subscriptions)) return value.subscriptions;
-  return value ? [value] : [];
-}
-
-function safeJson(value: any) {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
-
 function firstNonEmptyString(...values: unknown[]): string | null {
   for (const value of values) {
     if (Array.isArray(value)) {
@@ -119,86 +89,6 @@ function firstNonEmptyString(...values: unknown[]): string | null {
     const text = String(value ?? "").trim();
     if (text) return text;
   }
-  return null;
-}
-
-function productIdOf(product: any) {
-  return firstNonEmptyString(
-    product?.id,
-    product?.productId,
-    product?.product_id,
-    product?.sku,
-    product?.name,
-    product?.products,
-    product?.productIds
-  );
-}
-
-function normalizeGooglePurchase(raw: any) {
-  const purchase = Array.isArray(raw) ? raw[0] : raw?.purchase || raw?.response || raw?.result || raw;
-
-  const purchaseToken = firstNonEmptyString(
-    purchase?.purchaseToken,
-    purchase?.purchase_token,
-    purchase?.purchaseTokenAndroid,
-    purchase?.purchase_token_android,
-    purchase?.transactionReceiptAndroid,
-    purchase?.receiptAndroid,
-    purchase?.token
-  );
-
-  const productId = firstNonEmptyString(
-    purchase?.productId,
-    purchase?.product_id,
-    purchase?.sku,
-    purchase?.id,
-    purchase?.products,
-    purchase?.productIds
-  );
-
-  const orderId = firstNonEmptyString(
-    purchase?.orderId,
-    purchase?.order_id,
-    purchase?.transactionId,
-    purchase?.transaction_id
-  );
-
-  return {
-    raw: purchase || raw || {},
-    productId: productId || "",
-    purchaseToken: purchaseToken || "",
-    orderId: orderId || null,
-  };
-}
-
-function googleConnected(iap: any) {
-  const value =
-    iap?.connected ??
-    iap?.isConnected ??
-    iap?.ready ??
-    iap?.isReady ??
-    iap?.billingReady ??
-    null;
-
-  if (typeof value === "boolean") return value;
-
-  // Some expo-iap builds do not expose a connected boolean but do expose
-  // request/fetch functions once the hook runtime is mounted.
-  return Boolean(iap && (typeof iap.requestPurchase === "function" || typeof iap.fetchProducts === "function"));
-}
-
-function useOptionalGoogleIap() {
-  if (Platform.OS !== "android") return null;
-
-  try {
-    const iapModule = require("expo-iap");
-    if (typeof iapModule?.useIAP === "function") {
-      return iapModule.useIAP();
-    }
-  } catch (error) {
-    console.log("GOOGLE_IAP_HOOK_LOAD_ERROR", String((error as any)?.message || error));
-  }
-
   return null;
 }
 
@@ -345,15 +235,28 @@ export default function TopUpScreen() {
     refetchTopups();
   }, [billingResult, queryClient, countryCode, refetchOverview, refetchTopups]);
 
-  const googleIap = useOptionalGoogleIap();
-  const googleIapRef = useRef<any>(googleIap);
-  const googleProductsRef = useRef<any[]>([]);
-
+  const purchaseBusyRef = useRef(false);
   const [busyPackCode, setBusyPackCode] = useState<string | null>(null);
   const [errorText, setErrorText] = useState("");
   const [statusText, setStatusText] = useState("");
-  const [pendingGoogleTopup, setPendingGoogleTopup] = useState<PendingGoogleTopup | null>(null);
-  const [handledGooglePurchaseKey, setHandledGooglePurchaseKey] = useState("");
+  const [catalogChecking, setCatalogChecking] = useState(false);
+  const [catalogStatus, setCatalogStatus] = useState("");
+  const checkCatalog = async () => {
+    if (!DF_IS_DEV || Platform.OS !== "android" || catalogChecking || purchaseBusyRef.current) return;
+    setCatalogChecking(true);
+    setCatalogStatus("");
+    try {
+      const result = await inspectGooglePlayCatalog();
+      const entries = [...result.credits, ...result.subscriptions];
+      const missing = entries.filter(entry => !entry.available).map(entry => entry.productId);
+      setCatalogStatus(`${entries.length - missing.length}/${entries.length} Google Play products available.` +
+        (missing.length ? ` Unavailable: ${missing.join(", ")}` : ""));
+    } catch (error) {
+      setCatalogStatus(humanizeTopupError(error));
+    } finally {
+      setCatalogChecking(false);
+    }
+  };
 
   const items = useMemo(() => {
     const arr = Array.isArray(topups?.items) ? [...topups.items] : [];
@@ -396,360 +299,16 @@ export default function TopUpScreen() {
     });
   const goBack = () => router.back();
 
-  useEffect(() => {
-    googleIapRef.current = googleIap;
-    googleProductsRef.current = [
-      ...asArray(googleIap?.products),
-      ...asArray(googleIap?.subscriptions),
-      ...asArray(googleIap?.availableProducts),
-      ...asArray(googleIap?.availablePurchases),
-    ];
-
-    if (Platform.OS === "android") {
-      console.log("GOOGLE_IAP_HOOK_STATUS", {
-        hasHook: Boolean(googleIap),
-        connected: googleIap?.connected ?? googleIap?.isConnected ?? googleIap?.ready ?? null,
-        hasFetchProducts: typeof googleIap?.fetchProducts === "function",
-        hasRequestPurchase: typeof googleIap?.requestPurchase === "function",
-        productCount: googleProductsRef.current.length,
-      });
-    }
-  }, [googleIap]);
-
   const refreshAfterTopup = useCallback(async () => {
     await refreshBillingQueries(queryClient, countryCode);
     await Promise.all([refetchOverview(), refetchTopups()]);
   }, [queryClient, countryCode, refetchOverview, refetchTopups]);
 
-  const waitForGoogleBillingConnection = useCallback(async (timeoutMs = 8000) => {
-    const startedAt = Date.now();
-
-    while (Date.now() - startedAt < timeoutMs) {
-      const iap = googleIapRef.current;
-      if (googleConnected(iap)) return true;
-      await sleep(250);
-    }
-
-    return googleConnected(googleIapRef.current);
-  }, []);
-
-  const waitForGoogleProduct = useCallback(async (productId: string, timeoutMs = 2500) => {
-    const startedAt = Date.now();
-
-    while (Date.now() - startedAt < timeoutMs) {
-      const products = googleProductsRef.current;
-      const product = products.find((entry) => productIdOf(entry) === productId);
-      if (product) return product;
-      await sleep(150);
-    }
-
-    return null;
-  }, []);
-
-  const fetchGoogleProductWithHook = useCallback(async (productId: string) => {
-    const iap = googleIapRef.current;
-    const fetchFn =
-      iap?.fetchProducts ||
-      iap?.requestProducts ||
-      iap?.getProducts ||
-      iap?.getItems;
-
-    if (typeof fetchFn !== "function") {
-      throw new Error("Installed Google Play Billing runtime does not expose a product fetch API.");
-    }
-
-    const attempts = [
-      { skus: [productId], type: "inapp" },
-      { skus: [productId], type: "in-app" },
-      { productIds: [productId], type: "inapp" },
-      { ids: [productId], type: "inapp" },
-      [productId],
-    ];
-
-    let lastError: any = null;
-
-    for (const attempt of attempts) {
-      try {
-        console.log("GOOGLE_IAP_FETCH_PRODUCTS_ATTEMPT", { productId, shape: safeJson(attempt) });
-        const result = await fetchFn.call(iap, attempt);
-        const products = [
-          ...asArray(result),
-          ...asArray((result as any)?.products),
-          ...asArray(googleIapRef.current?.products),
-        ];
-        googleProductsRef.current = products;
-
-        const product = products.find((entry) => productIdOf(entry) === productId) || (await waitForGoogleProduct(productId));
-        if (product) {
-          console.log("GOOGLE_IAP_PRODUCT_FOUND", { productId, productKeys: Object.keys(product || {}).sort() });
-          return product;
-        }
-      } catch (error: any) {
-        lastError = error;
-        const message = String(error?.message || error);
-        console.log("GOOGLE_IAP_FETCH_PRODUCTS_ERROR", {
-          productId,
-          message,
-          raw: safeJson(error),
-        });
-
-        if (!/argument|parameter|shape|type|sku|product/i.test(message)) {
-          throw error;
-        }
-      }
-    }
-
-    throw new Error(
-      `Google Play did not return product details for ${productId}. Confirm it is active in Play Console and the signed-in tester has access. ${lastError ? String(lastError?.message || lastError) : ""}`.trim()
-    );
-  }, [waitForGoogleProduct]);
-
-  const finishGoogleTransactionIfPossible = useCallback(async (rawPurchase: any) => {
-    const iap = googleIapRef.current;
-    const finishFn = iap?.finishTransaction || iap?.finishTransactionAsync;
-    if (typeof finishFn !== "function") return;
-
-    const attempts = [
-      { purchase: rawPurchase, isConsumable: true },
-      { purchase: rawPurchase, consumable: true },
-      rawPurchase,
-    ];
-
-    for (const attempt of attempts) {
-      try {
-        await finishFn.call(iap, attempt);
-        console.log("GOOGLE_IAP_FINISH_TRANSACTION_OK");
-        return;
-      } catch (error: any) {
-        console.log("GOOGLE_IAP_FINISH_TRANSACTION_RETRY", String(error?.message || error));
-      }
-    }
-  }, []);
-
-  const confirmGooglePurchaseFromRaw = useCallback(
-    async (rawPurchase: any, pending: PendingGoogleTopup) => {
-      const normalized = normalizeGooglePurchase(rawPurchase);
-      const purchaseToken = normalized.purchaseToken;
-      const googleProductId = normalized.productId || pending.productId;
-
-      if (!purchaseToken) {
-        throw new Error("Google Play purchase completed but did not return a purchase token.");
-      }
-
-      const purchaseKey = `${googleProductId}:${purchaseToken.slice(0, 24)}`;
-      if (purchaseKey === handledGooglePurchaseKey) return;
-
-      setHandledGooglePurchaseKey(purchaseKey);
-      setStatusText("Confirming purchase with desifaces.ai…");
-      console.log("GOOGLE_IAP_CREDITS_CONFIRM_BACKEND_START", {
-        googleProductId,
-        packageName: "ai.desifaces.app",
-        tokenLen: purchaseToken.length,
-      });
-
-      await apiConfirmGoogleCreditsPurchase({
-        googleProductId,
-        purchaseToken,
-        packageName: "ai.desifaces.app",
-        orderId: normalized.orderId,
-        countryCode: pending.countryCode,
-        currency: pending.currency,
-        rawPurchaseJson: normalized.raw,
-      });
-
-      await finishGoogleTransactionIfPossible(normalized.raw);
-      await refreshAfterTopup();
-      setPendingGoogleTopup(null);
-      setStatusText("Top-up complete. Your credits have been refreshed.");
-      setBusyPackCode(null);
-    },
-    [finishGoogleTransactionIfPossible, handledGooglePurchaseKey, refreshAfterTopup]
-  );
-
-  useEffect(() => {
-    if (Platform.OS !== "android" || !pendingGoogleTopup) return;
-
-    const rawPurchase =
-      googleIap?.currentPurchase ||
-      googleIap?.latestPurchase ||
-      googleIap?.purchase ||
-      null;
-
-    const normalized = normalizeGooglePurchase(rawPurchase);
-    if (!normalized.purchaseToken) return;
-
-    confirmGooglePurchaseFromRaw(rawPurchase, pendingGoogleTopup).catch((error) => {
-      setErrorText(humanizeTopupError(error));
-      setStatusText("");
-      setBusyPackCode(null);
-    });
-  }, [
-    googleIap?.currentPurchase,
-    googleIap?.latestPurchase,
-    googleIap?.purchase,
-    pendingGoogleTopup,
-    confirmGooglePurchaseFromRaw,
-  ]);
-
-  useEffect(() => {
-    if (Platform.OS !== "android") return;
-    const purchaseError = googleIap?.currentPurchaseError || googleIap?.purchaseError || null;
-    if (!purchaseError) return;
-
-    console.log("GOOGLE_IAP_PURCHASE_ERROR", safeJson(purchaseError));
-    setErrorText(humanizeTopupError(purchaseError));
-    setStatusText("");
-    setBusyPackCode(null);
-    setPendingGoogleTopup(null);
-  }, [googleIap?.currentPurchaseError, googleIap?.purchaseError]);
-
-  const requestGooglePurchaseWithHook = useCallback(
-    async (pending: PendingGoogleTopup) => {
-      const iap = googleIapRef.current;
-      const requestPurchase = iap?.requestPurchase;
-
-      if (typeof requestPurchase !== "function") {
-        throw new Error("Installed Google Play Billing runtime does not expose requestPurchase().");
-      }
-
-      const attempts = [
-        {
-          request: {
-            android: {
-              skus: [pending.productId],
-              obfuscatedAccountIdAndroid: pending.userId,
-            },
-          },
-          type: "inapp",
-        },
-        {
-          request: {
-            google: {
-              skus: [pending.productId],
-              obfuscatedAccountIdAndroid: pending.userId,
-            },
-          },
-          type: "inapp",
-        },
-        {
-          skus: [pending.productId],
-          type: "inapp",
-          obfuscatedAccountIdAndroid: pending.userId,
-        },
-        {
-          sku: pending.productId,
-          type: "inapp",
-          obfuscatedAccountIdAndroid: pending.userId,
-        },
-        pending.productId,
-      ];
-
-      let lastError: any = null;
-
-      for (const attempt of attempts) {
-        try {
-          console.log("GOOGLE_IAP_REQUEST_PURCHASE_ATTEMPT", {
-            productId: pending.productId,
-            shape: typeof attempt === "string" ? "string" : safeJson(attempt),
-          });
-          const result = await requestPurchase.call(iap, attempt as any);
-          const normalized = normalizeGooglePurchase(result);
-          if (normalized.purchaseToken) {
-            return result;
-          }
-
-          setStatusText("Complete the purchase in Google Play…");
-          return null;
-        } catch (error: any) {
-          lastError = error;
-          const message = String(error?.message || error);
-          console.log("GOOGLE_IAP_REQUEST_PURCHASE_ERROR", {
-            productId: pending.productId,
-            message,
-            raw: safeJson(error),
-          });
-
-          if (/cancel|canceled|cancelled/i.test(message)) {
-            throw new Error("Google Play purchase was canceled.");
-          }
-
-          if (!/argument|parameter|shape|request|android|google|sku|product|type/i.test(message)) {
-            throw error;
-          }
-        }
-      }
-
-      throw new Error(`Google Play purchase could not start: ${String(lastError?.message || lastError || "unknown error")}`);
-    },
-    []
-  );
-
-  const startGoogleTopup = useCallback(
-    async (item: PaymentsApi.PaymentTopupCatalogItem, productId: string, currency: string) => {
-      const pending: PendingGoogleTopup = {
-        packCode: item.pack_code,
-        productId,
-        userId: currentUserId,
-        countryCode,
-        currency,
-      };
-
-      const iap = googleIapRef.current;
-      const hasHookRuntime = Boolean(iap && typeof iap.requestPurchase === "function");
-
-      console.log("GOOGLE_IAP_TOPUP_PRESS", {
-        packCode: item.pack_code,
-        productId,
-        countryCode,
-        currency: billingCurrency,
-        hasHookRuntime,
-        connected: iap?.connected ?? iap?.isConnected ?? iap?.ready ?? null,
-      });
-
-      if (!hasHookRuntime) {
-        // Fallback for builds exposing the older direct API from the wrapper.
-        setStatusText("Connecting to Google Play…");
-        await purchaseGoogleCreditsPackAndConfirm({
-          productId: productId as any,
-          userId: currentUserId,
-          countryCode,
-          currency,
-        });
-        await refreshAfterTopup();
-        setStatusText("Top-up complete. Your credits have been refreshed.");
-        return;
-      }
-
-      setPendingGoogleTopup(pending);
-      setStatusText("Connecting to Google Play…");
-
-      const connected = await waitForGoogleBillingConnection();
-      if (!connected) {
-        throw new Error("Google Play Billing client is not ready.");
-      }
-
-      setStatusText("Loading credit pack from Google Play…");
-      await fetchGoogleProductWithHook(productId);
-
-      setStatusText("Opening Google Play…");
-      const rawPurchase = await requestGooglePurchaseWithHook(pending);
-
-      if (rawPurchase) {
-        await confirmGooglePurchaseFromRaw(rawPurchase, pending);
-      }
-    },
-    [
-      confirmGooglePurchaseFromRaw,
-      countryCode,
-      currentUserId,
-      fetchGoogleProductWithHook,
-      refreshAfterTopup,
-      requestGooglePurchaseWithHook,
-      waitForGoogleBillingConnection,
-    ]
-  );
-
   const startTopup = async (item: PaymentsApi.PaymentTopupCatalogItem) => {
+    if (Platform.OS === "android") {
+      if (purchaseBusyRef.current) return;
+      purchaseBusyRef.current = true;
+    }
     try {
       setBusyPackCode(item.pack_code);
       setErrorText("");
@@ -796,11 +355,20 @@ export default function TopUpScreen() {
 
       if (Platform.OS === "android") {
         if (!currentUserId) throw new Error("Google Play top-up requires a signed-in user id.");
+        const canonicalProductId = googleCreditsProductIdForPack(item.pack_code);
         const productId =
           String(raw.google_product_id || raw.android_product_id || metadata.google_product_id || metadata.android_product_id || "").trim() ||
-          googleCreditsProductIdForPack(item.pack_code);
-        if (!productId) throw new Error("Google Play product mapping was not found for this credit pack.");
-        await startGoogleTopup(item, productId, currency);
+          canonicalProductId;
+        if (!canonicalProductId || canonicalProductId !== productId) throw new Error("Google Play product mapping did not match the selected credit pack.");
+        setStatusText("Connecting to Google Play and checking the credit pack…");
+        await purchaseGoogleCreditsPackAndConfirm({
+          productId: productId as any,
+          userId: currentUserId,
+          countryCode,
+          currency,
+        });
+        await refreshAfterTopup();
+        setStatusText("Google Play purchase confirmed. Your credit balance has been refreshed.");
         return;
       }
 
@@ -822,11 +390,9 @@ export default function TopUpScreen() {
     } catch (e: any) {
       setErrorText(humanizeTopupError(e));
       setStatusText("");
-      setPendingGoogleTopup(null);
     } finally {
-      if (!pendingGoogleTopup) {
-        setBusyPackCode(null);
-      }
+      purchaseBusyRef.current = false;
+      setBusyPackCode(null);
     }
   };
 
@@ -889,6 +455,21 @@ export default function TopUpScreen() {
             </View>
           </View>
         </View>
+
+        {DF_IS_DEV && Platform.OS === "android" ? (
+          <View style={styles.noteCard}>
+            <Pressable
+              style={[styles.secondaryButton, (catalogChecking || busyPackCode !== null) && styles.disabled]}
+              disabled={catalogChecking || busyPackCode !== null}
+              onPress={checkCatalog}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {catalogChecking ? "Checking Google Play…" : "Check Google Play catalog (no charge)"}
+              </Text>
+            </Pressable>
+            {catalogStatus ? <Text style={styles.noteBody}>{catalogStatus}</Text> : null}
+          </View>
+        ) : null}
 
         {!canTopUp ? (
           <View style={styles.noteCard}>
@@ -957,10 +538,10 @@ export default function TopUpScreen() {
               <Pressable
                 style={[
                   styles.primaryButton,
-                  (busyPackCode === pack.pack_code || !canTopUp) && styles.disabled,
+                  ((Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp) && styles.disabled,
                 ]}
                 onPress={() => startTopup(pack)}
-                disabled={busyPackCode === pack.pack_code || !canTopUp}
+                disabled={(Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp}
               >
                 {busyPackCode === pack.pack_code ? (
                   <ActivityIndicator color="#1B1308" />

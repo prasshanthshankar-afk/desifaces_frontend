@@ -105,8 +105,26 @@ function extractErrorDetail(data: unknown, fallback: string, status: number): st
   return String(status);
 }
 
-async function getHeaders(countryCode?: string): Promise<Record<string, string>> {
-  const { token, userId } = await getAuthState();
+// Bind Google confirmation to the same authenticated app account that
+// initiated the purchase. The backend still verifies the JWT and Play token.
+async function getGooglePurchaseAuth(expectedUserId: string) {
+  const token = normalizeBearer(await tokenStore.getAccess() || "");
+  const payload = decodeJwtPayload(token);
+  const userId = clean(payload?.user_id ?? payload?.sub ?? payload?.uid);
+  if (!expectedUserId || !token || !userId || userId !== expectedUserId) {
+    throw new Error("The authenticated desifaces account changed or could not be verified. No Google Play confirmation was sent.");
+  }
+  return { token, userId };
+}
+
+export async function assertGooglePurchaseAccount(expectedUserId: string) {
+  await getGooglePurchaseAuth(expectedUserId);
+}
+
+async function getHeaders(countryCode?: string, expectedUserId?: string): Promise<Record<string, string>> {
+  const { token, userId } = expectedUserId === undefined
+    ? await getAuthState()
+    : await getGooglePurchaseAuth(expectedUserId);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (token) headers.Authorization = token;
   if (userId) headers["X-User-Id"] = userId;
@@ -127,14 +145,15 @@ async function getHeaders(countryCode?: string): Promise<Record<string, string>>
 export async function pricingFetchJson<T>(
   path: string,
   init: RequestInit = {},
-  countryCode?: string
+  countryCode?: string,
+  expectedUserId?: string
 ): Promise<T> {
   const apiBase = normalizeBaseUrl(PRICING_BASE);
   if (!apiBase) {
     throw new Error("Missing pricing API base URL. Configure PRICING in src/core/config/env.ts / Expo extra.");
   }
 
-  const headers = await getHeaders(countryCode);
+  const headers = await getHeaders(countryCode, expectedUserId);
   const url = `${apiBase}${path.startsWith("/") ? path : `/${path}`}`;
   const resp = await fetch(url, {
     ...init,
@@ -156,6 +175,7 @@ export async function pricingFetchJson<T>(
 }
 
 export type GoogleCreditsConfirmPayload = {
+  expectedUserId: string;
   googleProductId: string;
   purchaseToken: string;
   packageName?: string;
@@ -166,6 +186,7 @@ export type GoogleCreditsConfirmPayload = {
 };
 
 export type GoogleSubscriptionConfirmPayload = {
+  expectedUserId: string;
   googleProductId: string;
   basePlanId?: string | null;
   purchaseToken: string;
@@ -208,7 +229,8 @@ export async function apiConfirmGoogleCreditsPurchase(
         raw_purchase_json: payload.rawPurchaseJson || undefined,
       }),
     },
-    payload.countryCode
+    payload.countryCode,
+    payload.expectedUserId
   );
 }
 
@@ -231,6 +253,7 @@ export async function apiConfirmGoogleSubscriptionPurchase(
         raw_purchase_json: payload.rawPurchaseJson || undefined,
       }),
     },
-    payload.countryCode
+    payload.countryCode,
+    payload.expectedUserId
   );
 }

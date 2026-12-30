@@ -24,9 +24,7 @@ import {
 import {
   googleSubscriptionBasePlanIdForPlan,
   googleSubscriptionProductIdForPlan,
-  isGooglePlayRecoverablePurchaseError,
   purchaseGoogleSubscriptionAndConfirm,
-  restoreGoogleSubscriptionAndConfirm,
 } from "../../core/payments/googlePlayIap";
 import { DF } from "../../core/theme/colors";
 import DFHeader from "../../core/ui/DFHeader";
@@ -233,19 +231,6 @@ function planRank(planCode?: string | null) {
   if (code === "pro_yearly_v1") return 21;
   if (code === "pro_monthly_v1") return 20;
   return 10;
-}
-
-function isGoogleRecoverableSubscriptionSyncError(rawError: string) {
-  const normalized = String(rawError || "").toLowerCase();
-  return (
-    normalized.includes("already owned") ||
-    normalized.includes("already subscribed") ||
-    normalized.includes("currently subscribed") ||
-    normalized.includes("you’re currently subscribed") ||
-    normalized.includes("you're currently subscribed") ||
-    normalized.includes("item_already_owned") ||
-    normalized.includes("billing_response_result_item_already_owned")
-  );
 }
 
 function makeIdempotencyKey(planCode: string, prefix = "billing") {
@@ -982,8 +967,11 @@ export default function UpgradeConfirmScreen() {
         if (!currentUserId) {
           throw new Error("Google Play Billing requires a signed-in user id.");
         }
-        if (!selectedGoogleProductId) {
-          throw new Error("Google Play product mapping was not found for this plan.");
+        const canonicalGoogleProductId = googleSubscriptionProductIdForPlan(selectedPlan.planCode);
+        const canonicalGoogleBasePlanId = googleSubscriptionBasePlanIdForPlan(selectedPlan.planCode);
+        if (!canonicalGoogleProductId || selectedGoogleProductId !== canonicalGoogleProductId ||
+            selectedGoogleBasePlanId !== canonicalGoogleBasePlanId) {
+          throw new Error("Google Play product or base plan did not match the selected plan.");
         }
 
         const googlePurchaseParams = {
@@ -994,45 +982,7 @@ export default function UpgradeConfirmScreen() {
           currency: billingCurrency,
         };
 
-        let confirmed: any = null;
-
-        try {
-          confirmed = await purchaseGoogleSubscriptionAndConfirm(googlePurchaseParams);
-        } catch (purchaseError: any) {
-          const message = String(purchaseError?.message || purchaseError || "");
-
-          if (
-            isGooglePlayRecoverablePurchaseError(purchaseError) ||
-            isGoogleRecoverableSubscriptionSyncError(message)
-          ) {
-            setMessage("Google Play shows an existing subscription. Syncing your Google Play subscription now…");
-
-            const restoreResult: any = await restoreGoogleSubscriptionAndConfirm(googlePurchaseParams);
-
-            await refreshBillingQueries(queryClient, countryCode);
-            const overviewAfterRestore = await PaymentsApi.apiGetPaymentsOverview(countryCode);
-
-            const restoredPlanCode = String(
-              overviewAfterRestore?.current_plan?.plan_code ||
-                overviewAfterRestore?.current_subscription?.plan_code ||
-                ""
-            )
-              .trim()
-              .toLowerCase();
-
-            const targetPlanCode = String(selectedPlan.planCode || "")
-              .trim()
-              .toLowerCase();
-
-            if (restoredPlanCode && restoredPlanCode === targetPlanCode) {
-              confirmed = overviewAfterRestore?.current_subscription || restoreResult || {};
-            } else {
-              throw purchaseError;
-            }
-          } else {
-            throw purchaseError;
-          }
-        }
+        const confirmed = await purchaseGoogleSubscriptionAndConfirm(googlePurchaseParams);
 
         await refreshBillingQueries(queryClient, countryCode);
 
