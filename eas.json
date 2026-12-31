@@ -178,6 +178,19 @@
         "buildType": "app-bundle",
         "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
       }
+    },
+    "development-android-payment-certification-apk": {
+      "extends": "development-play-internal",
+      "autoIncrement": false,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY": "0",
+        "EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION": "1"
+      },
+      "android": {
+        "buildType": "apk",
+        "image": "ubuntu-24.04-jdk-17-ndk-r27b-sdk-55"
+      }
     }
   },
   "submit": {

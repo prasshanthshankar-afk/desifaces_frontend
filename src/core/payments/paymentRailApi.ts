@@ -211,6 +211,23 @@ export type GooglePurchaseConfirmResponse = {
   [key: string]: any;
 };
 
+// DEV certification only. The server refuses production, non-test accounts,
+// wrong catalog mappings, and unconfigured Google verification before the UI
+// attempts a Play purchase. This is a read, not a purchase or settlement.
+export async function apiCheckGoogleDevReadiness(payload: {
+  expectedUserId: string; productId: string; basePlanId?: string | null; countryCode?: string;
+}) {
+  if (normalizeBaseUrl(PRICING_BASE) !== "https://dev-api.desifaces.ai/pricing") {
+    throw new Error("DEV Google payment certification requires the exact DEV pricing endpoint.");
+  }
+  const params = new URLSearchParams({ product_id: payload.productId, base_plan_id: payload.basePlanId || "" });
+  return pricingFetchJson<{
+    ok?: boolean; scope?: string; environment?: string; package_name?: string;
+    google_product_id?: string; base_plan_id?: string; country_code?: string;
+    currency?: string; verification_mode?: string; test_purchase_only?: boolean; settlement_verified?: boolean;
+  }>(`/api/payments/google/dev-readiness?${params}`, { method: "GET" }, payload.countryCode, payload.expectedUserId);
+}
+
 export async function apiConfirmGoogleCreditsPurchase(
   payload: GoogleCreditsConfirmPayload
 ): Promise<GooglePurchaseConfirmResponse> {

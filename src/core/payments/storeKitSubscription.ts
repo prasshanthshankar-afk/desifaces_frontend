@@ -56,7 +56,7 @@ async function recover(iap: Runtime, p: Params) {
   try {
     const value = await Promise.race([
       Promise.resolve().then(() => iap.getPendingTransactionsIOS!()),
-      new Promise<undefined>(resolve => {timer = setTimeout(resolve, p.recoveryMs ?? 5000);}),
+      new Promise<undefined>(resolve => {timer = setTimeout(() => resolve(undefined), p.recoveryMs ?? 5000);}),
     ]);
     return match(value, p);
   } catch { return undefined; }

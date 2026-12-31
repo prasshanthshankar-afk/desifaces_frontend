@@ -17,3 +17,10 @@ if (process.env.EAS_BUILD_PROFILE === "development-android-catalog-apk") {
   execFileSync(process.execPath, ["--test", "scripts/test-dev-android-profile.cjs", "scripts/test-december-native-parity.mjs", "scripts/test-storekit-subscription.mjs", "scripts/test-android-billing-connection.cjs"], {stdio:"inherit"});
   console.log("DEV_ANDROID_CATALOG_APK_GATE=PASS");
 }
+
+if (process.env.EAS_BUILD_PROFILE === "development-android-payment-certification-apk") {
+  if (process.env.EAS_BUILD_PLATFORM !== "android" || process.env.EXPO_PUBLIC_DF_ENV !== "development" ||
+      process.env.EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION !== "1" || process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY !== "0") throw new Error("Invalid DEV payment certification profile");
+  execFileSync(process.execPath, ["--test", "scripts/test-dev-android-profile.cjs", "scripts/test-december-native-parity.mjs", "scripts/test-storekit-subscription.mjs", "scripts/test-android-billing-connection.cjs"], {stdio:"inherit"});
+  console.log("DEV_ANDROID_PAYMENT_CERTIFICATION_STATIC_GATE=PASS");
+}

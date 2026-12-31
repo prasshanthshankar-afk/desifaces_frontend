@@ -38,7 +38,15 @@ function ensureToolchain({
   }
   // All other build profiles, including original production, remain no-ops.
   const catalogDev = env.EAS_BUILD_PROFILE === "development-android-catalog-apk";
-  const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal" || catalogDev;
+  const certDev = env.EAS_BUILD_PROFILE === "development-android-payment-certification-apk";
+  const androidDev = env.EAS_BUILD_PROFILE === "development-play-internal" || catalogDev || certDev;
+  if (certDev) {
+    if (env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY !== "0" || env.EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION !== "1") throw new Error("Invalid DEV payment certification setting.");
+    const base = require("../eas.json").build["development-play-internal"].env;
+    for (const [key, value] of Object.entries(base)) {
+      if (env[key] !== value) throw new Error("Invalid DEV payment certification build setting: " + key);
+    }
+  }
   if (catalogDev) {
     if (env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY !== "1") throw new Error("Catalog-only safety setting is missing.");
     const base = require("../eas.json").build["development-play-internal"].env;

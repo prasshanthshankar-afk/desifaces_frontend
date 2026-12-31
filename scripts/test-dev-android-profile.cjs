@@ -67,3 +67,19 @@ test("catalog APK uses existing DEV app identity and endpoints, no auto-incremen
   const a=exactConfig({...env,EAS_BUILD:"true",EAS_BUILD_GIT_COMMIT_HASH:"a".repeat(40)});
   assert.equal(a.android.package,"ai.desifaces.app"); assert.equal(a.extra.DF_ENV,"development");
 });
+
+
+test("payment certification APK is isolated DEV, no auto increment or submission, exact config and guards",()=>{
+  const p=config.build["development-android-payment-certification-apk"];
+  assert.equal(p.extends,"development-play-internal"); assert.equal(p.autoIncrement,false);
+  assert.equal(p.android.buildType,"apk"); assert.equal(p.distribution,"internal");
+  assert.deepEqual(p.env,{EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY:"0",EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION:"1"});
+  assert.equal(config.submit["development-android-payment-certification-apk"],undefined);
+  const env={...android.env,...p.env,EAS_BUILD_PROFILE:"development-android-payment-certification-apk",EAS_BUILD_PLATFORM:"android"};
+  const run=a=>{assert.deepEqual(a,["--version"]);return "11.21.3\n"};
+  ensureToolchain({env,nodeVersion:"v24.24.0",run,log:()=>{}});
+  for(const changes of [{EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION:"0"},{EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY:"1"},{EXPO_PUBLIC_PRICING_BASE_URL:"https://api.desifaces.ai/pricing"}])
+    assert.throws(()=>ensureToolchain({env:{...env,...changes},nodeVersion:"v24.24.0",run,log:()=>{}}),/Invalid DEV payment certification/);
+  const a=exactConfig({...env,EAS_BUILD:"true",EAS_BUILD_GIT_COMMIT_HASH:"a".repeat(40)});
+  assert.equal(a.android.package,"ai.desifaces.app"); assert.equal(a.extra.DF_ENV,"development");
+});

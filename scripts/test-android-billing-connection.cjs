@@ -44,6 +44,14 @@ function fixture(options = {}) {
   const updates = new Set(), errors = new Set(), calls = [], confirms = [];
   let auth = ACCOUNT, available = [], requestCount = 0, fetchCount = 0, initCount = 0;
   const api = {
+    async apiCheckGoogleDevReadiness(p) {
+      await api.assertGooglePurchaseAccount(p.expectedUserId);
+      calls.push("dev-preflight");
+      if (options.preflight) return options.preflight(p);
+      return {ok:true, scope:"dev_catalog_and_verifier_preflight", environment:"development", package_name:PACKAGE,
+        google_product_id:p.productId, base_plan_id:p.basePlanId || "", country_code:p.countryCode,
+        currency:p.countryCode === "IN" ? "INR" : "USD", verification_mode:"google_api", test_purchase_only:true, settlement_verified:false};
+    },
     async assertGooglePurchaseAccount(expected) {
       if (expected !== auth) throw Error("account changed");
     },
@@ -99,7 +107,7 @@ function fixture(options = {}) {
     },
   };
   f.service = load("src/core/payments/googlePlayIap.ts", { "react-native": { Platform: { OS: options.platform || "android" } },
-    "expo-iap": iap, "./paymentRailApi": api }, { process: { env: options.catalogOnly ? { EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY: "1" } : {} }, ...(options.shortTimeout ? { setTimeout(fn) { return setTimeout(fn, 10); } } : {}) });
+    "expo-iap": iap, "./paymentRailApi": api }, { process: { env: { ...(options.catalogOnly ? { EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY: "1" } : {}), ...(options.certification ? { EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION: "1", EXPO_PUBLIC_DF_ENV: options.environment || "development" } : {}) } }, ...(options.shortTimeout ? { setTimeout(fn) { return setTimeout(fn, 10); } } : {}) });
   f.credit = (overrides = {}) => f.service.purchaseGoogleCreditsPackAndConfirm({ productId: CREDIT, userId: ACCOUNT, ...overrides });
   f.sub = (overrides = {}) => f.service.purchaseGoogleSubscriptionAndConfirm({ productId: SUB, basePlanId: "monthly", userId: ACCOUNT, ...overrides });
   return f;
@@ -242,4 +250,54 @@ test("read-only catalog APK cannot dispatch or restore purchases", async () => {
   await assert.rejects(f.service.restoreGoogleCreditsPackAndConfirm({productId: CREDIT,userId: ACCOUNT}), /read-only/);
   await assert.rejects(f.service.restoreGoogleSubscriptionAndConfirm({productId: SUB,basePlanId:"monthly",userId:ACCOUNT}), /read-only/);
   assert.equal(f.requestCount,0); assert.equal(f.confirms.length,0); assert.ok(!f.calls.includes("read-owned"));
+});
+
+
+test("DEV certification requires successful preflight before any Play query or request", async () => {
+  const f = fixture({certification:true});
+  await f.credit({countryCode:"US",currency:"USD"});
+  assert.equal(f.calls[0],"dev-preflight"); assert.equal(f.requestCount,1); assert.equal(f.confirms.length,1);
+});
+test("DEV verification unconfigured: no store dispatch, no confirmation", async () => {
+  const f = fixture({certification:true, preflight:()=>{throw Error("google_play_iap_disabled");}});
+  await assert.rejects(f.credit({countryCode:"US",currency:"USD"}),/google_play_iap_disabled/);
+  assert.equal(f.initCount,0); assert.equal(f.requestCount,0); assert.equal(f.confirms.length,0);
+});
+test("DEV checkout rejects incomplete, wrong environment and incorrect identities before store access", async () => {
+  for (const result of [{ok:true}, {ok:true,environment:"production"}, {ok:true,package_name:"wrong.app"}]) {
+    const f=fixture({certification:true, preflight:()=>result});
+    await assert.rejects(f.credit({countryCode:"US",currency:"USD"}),/preflight/);
+    assert.equal(f.initCount,0); assert.equal(f.requestCount,0); assert.equal(f.confirms.length,0);
+  }
+});
+test("DEV certification flag cannot open Play in production or catalog-only builds", async () => {
+  const prod = fixture({certification:true,environment:"production"});
+  await assert.rejects(prod.credit({countryCode:"US",currency:"USD"}),/Invalid DEV/);
+  assert.equal(prod.requestCount,0); assert.ok(!prod.calls.includes("dev-preflight"));
+  const cat = fixture({certification:true,catalogOnly:true});
+  await assert.rejects(cat.credit(),/read-only/); assert.equal(cat.requestCount,0);
+});
+test("DEV certification exact subscription base plan and test region", async () => {
+  const f=fixture({certification:true});
+  await f.sub({countryCode:"IN",currency:"INR"}); assert.equal(f.requestCount,1);
+  const g=fixture({certification:true});
+  await assert.rejects(g.sub({countryCode:"IN",currency:"USD"}),/preflight/);
+  assert.equal(g.requestCount,0);
+});
+
+test("DEV readiness rail is authenticated GET and rejects production before network",async()=>{
+  const jwt = "e."+Buffer.from(JSON.stringify({sub:ACCOUNT})).toString("base64url")+".s";
+  const calls=[];
+  const make=base=>load("src/core/payments/paymentRailApi.ts",{
+    "@react-native-async-storage/async-storage":{default:{getItem:async()=>null}},
+    "../config/env":{PRICING_BASE:base},"../auth/tokenStore":{tokenStore:{getAccess:async()=>jwt}}
+  },{process:{env:{}},atob,URLSearchParams,fetch:async(url,init)=>{calls.push({url,init});return {ok:true,text:async()=>'{"ok":true}'}}});
+  const p={expectedUserId:ACCOUNT,productId:CREDIT,countryCode:"US"};
+  await assert.rejects(make("https://api.desifaces.ai/pricing").apiCheckGoogleDevReadiness(p),/exact DEV/);
+  assert.equal(calls.length,0);
+  await make("https://dev-api.desifaces.ai/pricing").apiCheckGoogleDevReadiness(p);
+  assert.equal(calls.length,1);assert.equal(calls[0].init.method,"GET");
+  assert.equal(calls[0].init.headers.Authorization,"Bearer "+jwt);
+  assert.equal(calls[0].url,"https://dev-api.desifaces.ai/pricing/api/payments/google/dev-readiness?product_id=ai.desifaces.credits.1000&base_plan_id=");
+  assert.equal(calls[0].init.body,undefined);
 });

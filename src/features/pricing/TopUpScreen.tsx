@@ -20,7 +20,7 @@ import * as PaymentsApi from "../../core/payments/apiPayments";
 import { BILLING_QUERY_OPTIONS, refreshBillingQueries } from "../../core/payments/billingQueries";
 import { useResolvedPricingDisplay } from "../../core/pricing/resolvePricingDisplay";
 import { appleCreditsProductIdForPack, purchaseAppleCreditsPackAndConfirm } from "../../core/payments/appleIap";
-import { googleCreditsProductIdForPack, inspectGooglePlayCatalog, purchaseGoogleCreditsPackAndConfirm } from "../../core/payments/googlePlayIap";
+import { googleCreditsProductIdForPack, inspectGooglePlayCatalog, isGooglePlayCatalogOnly, isGooglePlayDevCertification, purchaseGoogleCreditsPackAndConfirm } from "../../core/payments/googlePlayIap";
 
 import { DF_IS_DEV } from "../../core/config/env";
 
@@ -94,6 +94,10 @@ function firstNonEmptyString(...values: unknown[]): string | null {
 
 function humanizeTopupError(error: any) {
   const message = String(error?.message || error || "Unable to start top-up.");
+
+  if (/^google_dev_|^google_play_(?:api_error|auth_failed|iap_disabled)/.test(message)) {
+    return `DEV billing preflight failed: ${message}. No purchase was opened.`;
+  }
 
   if (/cancel|canceled|cancelled/i.test(message)) {
     return "Google Play purchase was canceled.";
@@ -238,7 +242,10 @@ export default function TopUpScreen() {
   const purchaseBusyRef = useRef(false);
   const [busyPackCode, setBusyPackCode] = useState<string | null>(null);
   const [errorText, setErrorText] = useState("");
+  const [lastAndroidPack, setLastAndroidPack] = useState<string | null>(null);
   const [statusText, setStatusText] = useState("");
+  const catalogOnly = isGooglePlayCatalogOnly();
+  const devCertification = isGooglePlayDevCertification();
   const [catalogChecking, setCatalogChecking] = useState(false);
   const [catalogStatus, setCatalogStatus] = useState("");
   const checkCatalog = async () => {
@@ -305,9 +312,11 @@ export default function TopUpScreen() {
   }, [queryClient, countryCode, refetchOverview, refetchTopups]);
 
   const startTopup = async (item: PaymentsApi.PaymentTopupCatalogItem) => {
+    if (catalogOnly) return;
     if (Platform.OS === "android") {
       if (purchaseBusyRef.current) return;
       purchaseBusyRef.current = true;
+      setLastAndroidPack(item.pack_code);
     }
     try {
       setBusyPackCode(item.pack_code);
@@ -458,8 +467,10 @@ export default function TopUpScreen() {
 
         {DF_IS_DEV && Platform.OS === "android" ? (
           <View style={styles.noteCard}>
-            {process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY === "1" ? (
+            {catalogOnly ? (
               <Text style={styles.noteBody}>Read-only DEV catalog check. Purchases and restores are disabled in this APK.</Text>
+            ) : devCertification ? (
+              <Text style={styles.noteBody}>DEV payment certification only. Before confirming, verify the Play payment sheet explicitly shows a test payment method. Cancel if it shows a real payment method.</Text>
             ) : null}
             <Pressable
               style={[styles.secondaryButton, (catalogChecking || busyPackCode !== null) && styles.disabled]}
@@ -537,14 +548,17 @@ export default function TopUpScreen() {
 
             <Text style={styles.packPrice}>{pack.price_label}</Text>
 
+            {Platform.OS === "android" && lastAndroidPack === pack.pack_code && (errorText || statusText) ? (
+              <Text accessibilityLiveRegion="polite" style={styles.noteBody}>{errorText || statusText}</Text>
+            ) : null}
             <View style={styles.packActions}>
               <Pressable
                 style={[
                   styles.primaryButton,
-                  ((Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp) && styles.disabled,
+                  ((Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp || catalogOnly) && styles.disabled,
                 ]}
                 onPress={() => startTopup(pack)}
-                disabled={(Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp}
+                disabled={(Platform.OS === "android" ? busyPackCode !== null : busyPackCode === pack.pack_code) || !canTopUp || catalogOnly}
               >
                 {busyPackCode === pack.pack_code ? (
                   <ActivityIndicator color="#1B1308" />
@@ -553,7 +567,7 @@ export default function TopUpScreen() {
                     {Platform.OS === "ios"
                       ? "Buy with Apple"
                       : Platform.OS === "android"
-                        ? "Buy with Google Play"
+                        ? (catalogOnly ? "Purchases disabled" : devCertification ? "Test Google Play purchase" : "Buy with Google Play")
                         : pack.cta_label || "Continue"}
                   </Text>
                 )}

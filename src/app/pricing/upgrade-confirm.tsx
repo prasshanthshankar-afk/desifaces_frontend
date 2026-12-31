@@ -22,6 +22,8 @@ import {
   purchaseAppleSubscriptionAndConfirm,
 } from "../../core/payments/appleIap";
 import {
+  isGooglePlayCatalogOnly,
+  isGooglePlayDevCertification,
   googleSubscriptionBasePlanIdForPlan,
   googleSubscriptionProductIdForPlan,
   purchaseGoogleSubscriptionAndConfirm,
@@ -532,6 +534,8 @@ export default function UpgradeConfirmScreen() {
     isAppleBillingPlatform() &&
     purchaseProvider === "apple_iap";
   const isGooglePlayBilling = Platform.OS === "android" && purchaseProvider === "google_play";
+  const googleCatalogOnly = isGooglePlayBilling && isGooglePlayCatalogOnly();
+  const googleDevCertification = isGooglePlayBilling && isGooglePlayDevCertification();
   const isStripeBilling = purchaseProvider === "stripe";
   const currentUserId = String(
     auth?.userId || auth?.user_id || auth?.user?.id || auth?.user?.user_id || ""
@@ -1249,21 +1253,23 @@ export default function UpgradeConfirmScreen() {
           </View>
         ) : null}
 
+        {googleCatalogOnly ? <Text style={styles.errorBodyText}>This DEV catalog build does not permit purchases.</Text> : null}
+        {googleDevCertification ? <Text style={styles.errorBodyText}>Use only a Google Play test payment method. Cancel if a real payment method appears.</Text> : null}
         {message ? <Text style={styles.successText}>{message}</Text> : null}
         {error ? <Text style={styles.errorBodyText}>{error}</Text> : null}
 
         <Pressable
           style={[
             styles.primaryBtn,
-            (busy || !selectedPlan.ctaEnabled || loading || actionBlockedByAcknowledgement) && styles.btnDisabled,
+            (busy || googleCatalogOnly || !selectedPlan.ctaEnabled || loading || actionBlockedByAcknowledgement) && styles.btnDisabled,
           ]}
           onPress={handleConfirm}
-          disabled={busy || !selectedPlan.ctaEnabled || loading || actionBlockedByAcknowledgement}
+          disabled={busy || googleCatalogOnly || !selectedPlan.ctaEnabled || loading || actionBlockedByAcknowledgement}
         >
           {busy ? (
             <ActivityIndicator color="#2A1606" />
           ) : (
-            <Text style={styles.primaryText}>{actionCopy}</Text>
+            <Text style={styles.primaryText}>{googleCatalogOnly ? "Purchases disabled" : actionCopy}</Text>
           )}
         </Pressable>
 

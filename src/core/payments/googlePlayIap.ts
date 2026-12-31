@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import {
+  apiCheckGoogleDevReadiness,
   apiConfirmGoogleCreditsPurchase,
   apiConfirmGoogleSubscriptionPurchase,
   assertGooglePurchaseAccount,
@@ -393,6 +394,31 @@ async function confirmPurchase(params: PurchaseParams, type: GooglePurchaseType,
   return confirmation;
 }
 
+export function isGooglePlayCatalogOnly() {
+  return Platform.OS === "android" && process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY === "1";
+}
+
+export function isGooglePlayDevCertification() {
+  return Platform.OS === "android" && process.env.EXPO_PUBLIC_DF_ANDROID_PAYMENT_CERTIFICATION === "1";
+}
+
+async function requireDevReadiness(params: PurchaseParams) {
+  if (!isGooglePlayDevCertification()) return;
+  if (process.env.EXPO_PUBLIC_DF_ENV !== "development" || isGooglePlayCatalogOnly()) {
+    throw new Error("Invalid DEV Google payment certification build.");
+  }
+  const r = await apiCheckGoogleDevReadiness({ expectedUserId: params.userId,
+    productId: params.productId, basePlanId: params.basePlanId, countryCode: params.countryCode });
+  if (r?.ok !== true || r.scope !== "dev_catalog_and_verifier_preflight" ||
+      r.environment !== "development" || r.package_name !== PACKAGE_NAME ||
+      r.google_product_id !== params.productId || r.base_plan_id !== (params.basePlanId || "") ||
+      r.country_code !== params.countryCode || r.currency !== params.currency ||
+      r.verification_mode !== "google_api" || r.test_purchase_only !== true || r.settlement_verified !== false) {
+    throw new Error("DEV Google Play billing preflight did not confirm the exact test product and environment. No purchase was opened.");
+  }
+  console.log("GOOGLE_IAP_DEV_PREFLIGHT_PASS", { productId: params.productId, environment: "development" });
+}
+
 function assertCatalogOnlyDisabled() {
   if (process.env.EXPO_PUBLIC_DF_ANDROID_CATALOG_ONLY === "1") {
     throw new Error("This DEV catalog APK is read-only. Purchases and restores are disabled pending payment certification.");
@@ -404,6 +430,7 @@ async function purchaseAndConfirm(params: PurchaseParams, type: GooglePurchaseTy
     assertCatalogOnlyDisabled();
     requireCanonicalProduct(params, type);
     await assertGooglePurchaseAccount(params.userId);
+    await requireDevReadiness(params);
     const existing = await findExistingPurchase(params);
     if (existing) {
       uncertainPurchase = { productId: params.productId, userId: params.userId };
@@ -430,6 +457,7 @@ async function restoreAndConfirm(params: PurchaseParams, type: GooglePurchaseTyp
     assertCatalogOnlyDisabled();
     requireCanonicalProduct(params, type);
     await assertGooglePurchaseAccount(params.userId);
+    await requireDevReadiness(params);
     const existing = await findExistingPurchase(params);
     if (!existing) throw new Error("No exact restorable Google Play purchase was found for this product and account.");
     return confirmPurchase(params, type, existing);

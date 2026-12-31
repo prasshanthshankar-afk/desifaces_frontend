@@ -27,6 +27,8 @@ import {
 import {
   googleSubscriptionBasePlanIdForPlan,
   googleSubscriptionProductIdForPlan,
+  isGooglePlayCatalogOnly,
+  isGooglePlayDevCertification,
   restoreGoogleSubscriptionAndConfirm,
 } from "../../core/payments/googlePlayIap";
 import {
@@ -749,6 +751,7 @@ export default function PlanBillingScreen() {
   const purchaseProvider = platformPurchaseProvider();
   const isAppleBilling = purchaseProvider === "apple_iap";
   const isGooglePlayBilling = purchaseProvider === "google_play";
+  const googleCatalogOnly = isGooglePlayBilling && isGooglePlayCatalogOnly();
 
   const {
     data: overview,
@@ -1125,7 +1128,7 @@ export default function PlanBillingScreen() {
       let cancelled = false;
 
       const runGoogleAutoRestore = async () => {
-        if (!isGooglePlayBilling) return;
+        if (!isGooglePlayBilling || isGooglePlayCatalogOnly() || isGooglePlayDevCertification()) return;
         if (!currentUserId) return;
         if (overviewHasActivePaidSubscription(overview)) return;
         if (!googleRestoreCandidates.length) return;
@@ -1668,16 +1671,16 @@ export default function PlanBillingScreen() {
             accessibilityHint="Checks the current platform billing provider and refreshes your DesiFaces billing status without duplicating granted credit top-ups."
             style={[
               styles.billingRecoveryButton,
-              (billingRecoveryBusy || googleAutoRestoreBusy) && styles.manageBtnDisabled,
+              (billingRecoveryBusy || googleAutoRestoreBusy || googleCatalogOnly) && styles.manageBtnDisabled,
             ]}
             onPress={handleRecoverBilling}
-            disabled={billingRecoveryBusy || googleAutoRestoreBusy}
+            disabled={billingRecoveryBusy || googleAutoRestoreBusy || googleCatalogOnly}
           >
             {billingRecoveryBusy || googleAutoRestoreBusy ? (
               <ActivityIndicator size="small" color="#2A1606" />
             ) : null}
             <Text style={styles.billingRecoveryButtonText}>
-              {googleAutoRestoreBusy && !billingRecoveryBusy
+              {googleCatalogOnly ? "Restore disabled" : googleAutoRestoreBusy && !billingRecoveryBusy
                 ? "Checking Google Play…"
                 : billingRecoveryButtonLabel}
             </Text>
